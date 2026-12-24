@@ -1,0 +1,34 @@
+import { NextRequest, NextResponse } from "next/server";
+import { access, configured, connect } from "./lib/access";
+export async function middleware(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  if (
+    ["/login", "/auth/google", "/auth/callback", "/api/backup"].includes(path)
+  )
+    return NextResponse.next();
+  let res = NextResponse.next({ request: req });
+  if (configured) {
+    const db = connect({
+      getAll: () => req.cookies.getAll(),
+      setAll(items) {
+        for (const { name, value } of items) req.cookies.set(name, value);
+        res = NextResponse.next({ request: req });
+        for (const { name, value, options } of items)
+          res.cookies.set(name, value, options);
+      },
+    });
+    if (await access(db)) {
+      res.headers.set("Cache-Control", "private, no-store");
+      return res;
+    }
+  }
+  const denied =
+    path === "/api" || path.startsWith("/api/")
+      ? NextResponse.json({ error: "Please sign in again." }, { status: 401 })
+      : NextResponse.redirect(new URL("/login", req.url));
+  for (const cookie of res.cookies.getAll()) denied.cookies.set(cookie);
+  return denied;
+}
+export const config = {
+  matcher: ["/((?!_next/static/|_next/image|cover\\.webp$|favicon\\.ico$).*)"],
+};

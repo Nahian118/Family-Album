@@ -1,0 +1,183 @@
+import { useEffect, useState } from "react";
+import { Family } from "../lib/types";
+import { HardDrive, Archive, Download } from "lucide-react";
+export default function Storage({
+  data,
+  act,
+  archive,
+}: {
+  data: Family;
+  act: (action: string, id?: string) => void;
+  archive: () => void;
+}) {
+  const [quota, setQuota] = useState<{ usage: number; limit: number }>(),
+    [failed, warn] = useState(false);
+  const drive = data.drive!,
+    space = data.current!,
+    owner = space.role === "owner",
+    transfer = drive.transfer;
+  const connect = "/api/drive?family=" + space.id;
+  useEffect(() => {
+    if (!owner || !drive.connected) return;
+    fetch("/api?family=" + space.id + "&quota")
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        setQuota(await res.json());
+      })
+      .catch(() => warn(true));
+  }, [space.id, drive.connected, owner]);
+  const gb = (n: number) => (n / 1e9).toFixed(2) + " GB";
+  if (!owner)
+    return (
+      <>
+        <h2>Take over storage</h2>
+        <p>
+          The owner has nominated you to manage {space.name}. Connecting your
+          Drive creates a private folder. Starting the transfer copies all
+          original files including location metadata to your account. The
+          previous owner keeps their copies and becomes an admin when copying
+          finishes.
+        </p>
+        {transfer?.ready ? (
+          <button className="primary mt-4" onClick={() => act("transfer")}>
+            Copy photos and accept ownership
+          </button>
+        ) : (
+          <a className="primary mt-4" href={connect}>
+            Connect your Google Drive
+          </a>
+        )}
+      </>
+    );
+  return (
+    <div className="space-y-4">
+      <h2>Storage & recovery</h2>
+      <div className="storage-card">
+        <HardDrive />
+        <strong>
+          Google Drive · {drive.connected ? "Connected" : "Disconnected"}
+        </strong>
+        <p>
+          {drive.account || "Only the family owner needs to connect Drive."}
+        </p>
+        {drive.folder && <p>{drive.folder}</p>}
+        {quota && (
+          <>
+            <p>
+              {gb(quota.usage)} used {quota.limit && "of " + gb(quota.limit)}
+            </p>
+            {quota.limit && <progress value={quota.usage} max={quota.limit} />}
+            {quota.usage >= quota.limit * 0.85 && (
+              <p role="alert">
+                Your Google account is nearly full. Free up space before
+                uploading more.
+              </p>
+            )}
+          </>
+        )}
+        {failed && (
+          <p role="alert">Unable to check storage. Try reconnecting.</p>
+        )}
+        <a className="primary" href={connect}>
+          {drive.account
+            ? "Reconnect the same account"
+            : "Connect Google Drive"}
+        </a>
+        {drive.connected && (
+          <>
+            <a className="outline" href={"/choose?family=" + space.id}>
+              Change folder
+            </a>
+            <button
+              onClick={() =>
+                confirm(
+                  "Disconnect Drive? Full-size images and backups will pause. Existing files remain in Drive and thumbnails remain visible.",
+                ) && act("disconnect")
+              }
+            >
+              Disconnect
+            </button>
+          </>
+        )}
+      </div>
+      <p>
+        Keep this folder private. Originals may contain GPS coordinates.
+        Relatives see processed copies through the album.
+      </p>
+      {drive.connected && (
+        <>
+          <h3>Independent backups</h3>
+          <p>
+            Last metadata backup ·{" "}
+            {drive.backed
+              ? new Date(drive.backed).toLocaleString()
+              : "None yet"}
+          </p>
+          <button className="outline" onClick={() => act("backup")}>
+            <Archive size={17} />
+            Back up metadata to Drive
+          </button>
+          <button className="outline" onClick={archive}>
+            <Download size={17} />
+            Download family archive
+          </button>
+          <p>
+            Includes private originals and family records. Save it somewhere
+            secure. Large archives require enough browser memory.
+          </p>
+          <details>
+            <summary>Existing Supabase photos</summary>
+            <p>
+              Copy earlier full-size JPEGs to Drive. Those uploads have no
+              unprocessed originals.
+            </p>
+            <button className="outline" onClick={() => act("migrate")}>
+              Copy remaining photos
+            </button>
+          </details>
+          <h3>Transfer ownership</h3>
+          {transfer ? (
+            <>
+              <p>
+                Waiting for {transfer.manager}. Files already copied remain with
+                the recipient if you cancel.
+              </p>
+              <button
+                onClick={() =>
+                  confirm("Cancel the transfer?") && act("cancelTransfer")
+                }
+              >
+                Cancel transfer
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                Choose a trusted admin. They can copy private originals into
+                their own Drive and become owner. Your previous archive stays in
+                your account.
+              </p>
+              {data.invites
+                .filter((i) => i.role === "admin" && !i.expires_at)
+                .map((i) => (
+                  <button
+                    key={i.email}
+                    className="outline"
+                    onClick={() =>
+                      confirm(
+                        "Authorize " +
+                          i.email +
+                          " to copy all originals and take ownership?",
+                      ) && act("nominate", i.email)
+                    }
+                  >
+                    {i.email}
+                  </button>
+                ))}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

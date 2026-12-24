@@ -1,0 +1,100 @@
+# Our Family Album
+
+A private Next.js 15 App Router album using Tailwind CSS 4, Supabase and Google Drive. The public cover uses generated artwork. Family uploads never belong in `public/`.
+
+## Start locally
+
+Use Node.js 22 LTS with npm. In PowerShell on the original development machine, this session also has a portable runtime. If Node is missing from PATH, run the following from the project directory.
+
+```powershell
+$env:Path = "$(Resolve-Path .runtime/node-v22.24.0-win-x64);$env:Path"
+```
+
+```powershell
+npm.cmd ci
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm.cmd run dev
+```
+
+Open [localhost](http://localhost:3000). With empty credentials, the login page works and access stays closed. Stop the server with Ctrl+C before changing configuration. On macOS or Linux use npm and cp in place of npm.cmd and Copy-Item.
+
+## Create the family space
+
+1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql) then [002](supabase/migrations/002_spaces.sql) once as project owner. For an existing 001 installation, run only 002 after a database backup. It promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
+2. Replace the example email below with the first owner's lowercase Google email and run the statement in SQL Editor. Skip this if the original family already has an owner.
+
+```sql
+insert into public.family_whitelist (family_id,email,role,invited_by)
+values ('00000000-0000-4000-8000-000000000001','your.google.address@example.com','owner',null);
+```
+
+3. In Supabase Authentication, enable Google and disable all other login methods including email, phone and anonymous sign-ins. Leave new user registrations enabled so invited relatives can sign in for the first time. Use the callback check built into the app. An uninvited attempt may create an Auth record. That record grants no album access.
+4. In Google Cloud, configure the OAuth consent screen, choose an audience that includes your relatives and create a Web application client. Use the app origin as the authorized JavaScript origin. For the authorized redirect URI use the **Supabase** callback shown under the Google provider, usually `https://PROJECT_REF.supabase.co/auth/v1/callback`. Include openid, email and profile scopes. If using Google's testing mode, add the relatives as test users. Paste the Google client ID and secret into the **Supabase Google provider** settings. Keep the Google secret there. See [Google sign-in with Supabase](https://supabase.com/docs/guides/auth/social-login/auth-google).
+5. Under Supabase Authentication → URL Configuration, set the Site URL to your app origin. Allow the exact app callback `http://localhost:3000/auth/callback` for development and `https://YOUR_DOMAIN/auth/callback` for deployment. These are separate from Google's redirect to Supabase.
+6. Get the project URL and API keys from the Supabase dashboard. Fill in `.env.local` using the following names. APP_URL must match the browser origin exactly, without a trailing slash. The secret key is server-only and can bypass RLS. Never expose it in a browser variable or commit the file.
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://PROJECT_REF.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_REPLACE_ME
+SUPABASE_SECRET_KEY=sb_secret_REPLACE_ME
+APP_URL=http://localhost:3000
+DRIVE_CLIENT_ID=
+NEXT_PUBLIC_DRIVE_CLIENT_ID=
+DRIVE_CLIENT_SECRET=
+DRIVE_KEY=
+CRON_SECRET=
+NEXT_PUBLIC_PICKER_KEY=
+NEXT_PUBLIC_GOOGLE_PROJECT_NUMBER=
+```
+
+
+## Configure Google Drive
+
+1. Enable the Drive API and Google Picker API in Google Cloud. Configure a separate OAuth Web client for file access. Add both the local and production origins to Authorized JavaScript origins. Add `http://localhost:3000/api/drive/callback` and `https://YOUR_DOMAIN/api/drive/callback` to Authorized redirect URIs. This callback is distinct from Supabase sign-in. Configure the [drive.file scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) for app-created or explicitly picked files. Only storage managers authorize Drive.
+2. Use this second client's ID in both DRIVE_CLIENT_ID and NEXT_PUBLIC_DRIVE_CLIENT_ID. Store its secret in DRIVE_CLIENT_SECRET. For the optional folder chooser, configure NEXT_PUBLIC_GOOGLE_PROJECT_NUMBER with the numeric project number and NEXT_PUBLIC_PICKER_KEY with a browser API key restricted to Google Picker and your site origins. See [Picker setup](https://developers.google.com/workspace/drive/picker/guides/overview).
+3. Run the command below **twice**, once for DRIVE_KEY and once for CRON_SECRET. Save the distinct outputs privately. DRIVE_KEY encrypts refresh tokens. Keep it stable across deployments. Losing it requires reconnecting accounts. Never put these values in NEXT_PUBLIC variables, commits or screenshots.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+4. Add the Drive account as a test user during development. Before relying on automatic backups, configure production OAuth publishing for your intended audience. External testing-mode grants with Drive scopes [expire after seven days](https://developers.google.com/identity/protocols/oauth2).
+5. Restart the server. Sign in as owner, complete your profile and choose **Storage & recovery → Connect Google Drive**. A private folder is created in My Drive. Use Change folder to move it under an unshared folder you own. Select the same account in Picker. This moves the app folder without importing unrelated files. Keep the folder and all files private in Google Drive. Anyone you share them with outside the app can bypass album permissions.
+
+## Families and permissions
+
+- Membership is invite-only. An accepted member can start a separate space using **Switch → Create family**. Each space has one owner and its own Drive connection. Display name and relationship are shared across a person's spaces.
+- The people button lets owners invite admins or members and lets admins invite members. Copy and privately send the sign-in link. Email is not sent automatically. Each invitation is tied to a verified Google address and expires in seven days. Sign in and accept it in My families. Remove expired entries before inviting the same address again.
+- Owners and admins create and delete albums and moderate photos. Members can upload, comment and edit or delete their own photos. Permissions use database RLS and family-specific foreign keys. Removing membership stops future requests for that family. Previously delivered copies cannot be recalled.
+- Storage manager secrets are encrypted server-side. Disconnect removes the saved credential and keeps the files, thumbnails and database records. Reconnect using the original Drive account. To revoke Google's grant, manage connected apps in that Google account. This can interrupt other spaces connected through the same client.
+
+## Preservation and recovery
+
+New uploads preserve the original **including possible GPS metadata** in the owner's Drive. A second full-resolution JPEG is generated for relatives. It strips metadata, flattens transparency to white and uses the primary frame. Thumbnails are WebP in the private Supabase bucket. The date taken is stored separately when available. The app streams full images through authenticated routes. Keep private responses out of shared caches.
+
+Existing Supabase JPEGs remain readable. Use **Existing Supabase photos → Copy remaining photos** to add them to Drive. Their earlier original metadata cannot be recovered. Old Supabase copies remain until deletion. Photos removed in the UI disappear from the database along with comments. Associated Drive files are queued for Trash, while Supabase objects are removed. Drive cleanup retries on backups and deletions. Supabase cleanup retries on deletions. Restoring a file in Drive does not restore its database record.
+
+- **Back up metadata to Drive** creates a dated JSON snapshot of the family, member emails, album and photo IDs, captions, dates, comments and file mappings. Treat this as private data. Vercel runs the protected backup endpoint daily using [Cron](https://vercel.com/docs/cron-jobs/manage-cron-jobs), processing up to ten connected families with oldest backups first. Check the last backup time and Vercel logs. Expired credentials or timeouts can interrupt the schedule. Snapshots accumulate until manually removed.
+- **Download family archive** saves originals and family.json to a ZIP for independent offline storage. Browser memory limits archive size. For large collections, download the Drive folder directly and keep a separate metadata snapshot. Test recovery by matching photo IDs in filenames to family.json. Recovery from JSON is manual. No one-click restore is included.
+- **Transfer ownership** requires a working source Drive. Nominate a trusted, accepted admin while the current owner is still available. That admin connects their own Drive and chooses to copy the archive. Keep the page open. Interrupted copies can resume. Each photo is copied with its original and processed JPEG. Ownership changes after the copies and a metadata snapshot are written. The previous owner becomes an admin and keeps the old archive. Cancelling cannot recall files already copied. Make another backup after the switch to record the new roles.
+
+## Deploy on Vercel Hobby
+
+1. Push the source to a private personal Git repository. Keep `.env.local`, `.runtime`, `.vercel` and all credentials out of Git. Import the repo in Vercel using the Next.js preset and Node.js 22. Keep the default install and build commands.
+2. Use a stable production domain, for example `https://your-family-album.vercel.app`. If you need the assigned domain, deploy once with the credentials empty. The app stays locked.
+3. In Vercel project settings, set all variables from the example above for Production. Use the exact production origin as APP_URL with no trailing slash. Leave real credentials out of preview deployments. Redeploy after saving.
+4. Add that origin in Google Cloud, set the Supabase Site URL to it and allow the exact production URL ending in `/auth/callback` in Supabase. Use both OAuth callbacks as described above. Avoid wildcard preview redirects.
+5. Test the deployed site with a small photo and one larger than 4 MiB before inviting relatives. Check that the temporary object disappears, the full image downloads and the member cannot open it when signed out.
+
+[Vercel Functions](https://vercel.com/docs/functions/limitations) limit request bodies to 4.5 MB. Photos up to 4 MiB pass through the function. For larger photos the app authorizes a single random upload path under `family-photos/incoming/` using a [signed upload URL](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl). It grants write access for two hours, with no read permission. The original, including possible GPS metadata, briefly resides in private Storage. The server checks membership again, retrieves and removes the temporary file, validates the bytes and archives the original in Drive and stores processed copies for viewing. No extra migration or public bucket is needed. Downloads stream through the authenticated route.
+
+Interrupted uploads can leave originals in `incoming/`. Each subsequent large upload checks up to 100 of the oldest objects and removes those older than two hours. If uploads stop, inspect that folder and remove abandoned originals in the Supabase dashboard. Large uploads also use Supabase egress when the function retrieves them. Monitor storage and bandwidth under project usage. [Supabase Free](https://supabase.com/pricing) includes 1 GB of file storage and can pause inactive projects.
+
+
+Selections upload sequentially. Each image must be JPEG, PNG, WebP or HEIC, up to 25 MiB and 60 megapixels. Budget for both originals and processed images in Drive and check actual usage. Storage settings warn at 85 percent. Large uploads may time out on slow connections. Check Drive for orphan files after interrupted uploads.
+
+## Verification
+
+Run `npm test`, `npx tsc --noEmit`, and `npm run build`. With Chrome installed and credentials unset at build and run time, run `node tests/browser.cjs`. Local tests use embedded PostgreSQL with simulated Supabase auth and storage tables, mocked Drive API responses and browser fixtures.
+
+Before uploading irreplaceable photos, use two test families, two owner accounts and an uninvited account. Verify isolation, invitations, a phone HEIC, a file above 5 MB, metadata stripping, Google Picker, ZIP contents, backup JSON, Drive Trash and ownership transfer in your deployment. Confirm originals remain accessible from Drive after disconnecting. Keep independent backups.

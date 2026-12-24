@@ -1,0 +1,36 @@
+{
+  "name": "heirloom",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "next": "15",
+    "react": "19",
+    "react-dom": "19",
+    "@supabase/ssr": "latest",
+    "@supabase/supabase-js": "2",
+    "lucide-react": "latest",
+    "@fontsource-variable/lora": "latest",
+    "@fontsource-variable/inter": "latest",
+    "sharp": "0.34",
+    "exifr": "7",
+    "heic-decode": "2",
+    "jszip": "3"
+  },
+  "devDependencies": {
+    "typescript": "5",
+    "@types/node": "22",
+    "@types/react": "19",
+    "@types/react-dom": "19",
+    "@tailwindcss/postcss": "4",
+    "tailwindcss": "4",
+    "tsx": "4",
+    "prettier": "3",
+    "@electric-sql/pglite": "latest",
+    "playwright-core": "latest"
+  }
+}

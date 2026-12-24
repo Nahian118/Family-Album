@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.runtime/
+node.zip
+node-checks.txt
+.env*
+.env
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.vercel/

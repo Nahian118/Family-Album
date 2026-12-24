@@ -1,0 +1,177 @@
+// Run after npm run build, without Supabase credentials.
+const { chromium } = require("playwright-core");
+const next = require("next");
+const http = require("node:http");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+async function check() {
+  const app = next({ dev: false, hostname: "localhost", port: 3221 });
+  await app.prepare();
+  const srv = http
+    .createServer(app.getRequestHandler())
+    .listen(3221, "localhost");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const origin = "http://localhost:3221";
+    await page.goto(origin + "/");
+    assert.equal(page.url(), origin + "/login");
+    assert.equal(
+      (await page.request.get(origin + "/api/backup")).status(),
+      401,
+    );
+    assert.equal(
+      await page.evaluate(async () => (await fetch("/api")).status),
+      401,
+    );
+    for (const [width, height] of [
+      [1366, 768],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      assert.ok(await page.getByText("Continue with Google").isVisible());
+      assert.ok(
+        await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+      );
+    }
+    await page.getByText("Continue with Google").click();
+    await page
+      .getByText("Google sign-in needs to be configured", { exact: false })
+      .waitFor();
+    console.log("Login and API gate passed");
+    // Render only the static application shell inside this test browser.
+    // No app route, credentials, or live family records are involved.
+    const profiles = { display_name: "Sara", relationship: "Cousin" };
+    const data = {
+      current: { name: "Test family", id: "t", role: "owner" },
+      spaces: [{ name: "Test family", id: "t", role: "owner" }],
+      drive: {
+        connected: true,
+        account: "owner@example.com",
+        folder: "Family Album",
+      },
+      me: { id: "1", admin: true, email: "a@example.com" },
+      profile: null,
+      albums: [{ id: "a", title: "Reunion" }],
+      invites: [],
+      photos: ["1", "2"].map((id) => ({
+        id,
+        profiles,
+        uploader_id: "1",
+        album_id: "a",
+        caption: "Picture " + id,
+        created_at: "2026-01-01",
+      })),
+    };
+    await page.route(origin + "/", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: fs.readFileSync(".next/server/app/index.html"),
+      }),
+    );
+    const transfers = [];
+    await page.route(origin + "/temporary", (route) => {
+      transfers.push([
+        route.request().method(),
+        route.request().postDataBuffer().length,
+      ]);
+      return route.fulfill({ json: {} });
+    });
+    await page.route(origin + "/api**", (route) => {
+      const request = route.request();
+      if (request.method() === "POST") {
+        const body = request.postDataBuffer();
+        const action = body
+          .toString("latin1")
+          .match(/name="action"\r\n\r\n(\w+)/)?.[1];
+        if (action !== "profile") transfers.push([action, body.length]);
+        if (action === "stage")
+          return route.fulfill({
+            json: { ticket: "sample", signedUrl: origin + "/temporary" },
+          });
+        data.profile = profiles;
+        return route.fulfill({ json: true });
+      }
+      if (request.url().includes("comments"))
+        return route.fulfill({ json: [] });
+      if (request.url().includes("quota"))
+        return route.fulfill({
+          json: { limit: "15000000000", usage: "14000000000" },
+        });
+      if (request.url().includes("manifest"))
+        return route.fulfill({
+          json: { albums: data.albums, photos: data.photos, files: [] },
+        });
+      if (request.url().includes("photo="))
+        return route.fulfill({ path: "public/cover.webp" });
+      return route.fulfill({ json: data });
+    });
+    await page.goto(origin + "/");
+    await page.getByPlaceholder("Uncle Rahim").fill("Sara");
+    await page.getByPlaceholder("Uncle", { exact: true }).fill("Cousin");
+    await page.getByText("Open album").click();
+    await page.getByText("Reunion", { exact: true }).click();
+    await page.locator(".print").first().click();
+    await page.getByLabel("Next photo").click();
+    await page.getByText("2 / 2").waitFor();
+    await page.locator("dialog").getByText("Add Photos").click();
+    await page.locator("[type=file]").setInputFiles([
+      {
+        name: "large.jpg",
+        mimeType: "image/jpeg",
+        buffer: Buffer.alloc(5000000),
+      },
+      {
+        name: "small.webp",
+        mimeType: "image/webp",
+        buffer: fs.readFileSync("public/cover.webp"),
+      },
+    ]);
+    await page.getByText("Upload 2 photos").click();
+    await page.locator("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(
+      transfers.map(([action]) => action),
+      ["stage", "PUT", "upload", "upload"],
+    );
+    assert.equal(transfers[1][1], 5000000);
+    assert.ok(
+      transfers.every(([action, size]) => action === "PUT" || size < 4500000),
+    );
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByText("Download ZIP").click(),
+    ]);
+    assert.equal(download.suggestedFilename(), "Reunion.zip");
+    await page.getByRole("button", { name: "Storage & recovery" }).click();
+    await page
+      .getByText("Your Google account is nearly full.", { exact: false })
+      .waitFor();
+    const [archive] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByText("Download family archive").click(),
+    ]);
+    const zip = await require("jszip").loadAsync(
+      fs.readFileSync(await archive.path()),
+    );
+    assert.ok(zip.file("family.json") && zip.file("Reunion/1.jpg"));
+    await page.keyboard.press("Escape");
+    await page.getByText("Test family · Switch").click();
+    await page.getByText("Create family").waitFor();
+    assert.deepEqual(errors, []);
+    console.log(
+      "Fixture onboarding, gallery, viewer, file selection and ZIP passed",
+    );
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+}
+check()
+  .then(() => process.exit(0))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
