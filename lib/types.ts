@@ -20,12 +20,15 @@ export type Space = {
 };
 export type Family = {
   spaces: Space[];
+  total?: number;
+  links?: string[];
   current?: Space;
   drive?: {
     connected: boolean;
     account?: string;
     folder?: string;
     backed?: string;
+    failed?: string;
     transfer?: { manager: string; ready: boolean };
   };
   me: { id: string; email: string; admin: boolean };

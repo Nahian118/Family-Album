@@ -62,21 +62,86 @@ export async function manifest(row: Drive) {
     files,
   };
 }
-export async function backup(row: Drive) {
+export function expiredSnapshots(
+  rows: { id: string; createdTime: string }[],
+  now = Date.now(),
+) {
+  const seen = new Set<string>(),
+    expired: string[] = [];
+  const today = Math.floor(now / 86400000);
+  const month = (d: Date) => d.getUTCFullYear() * 12 + d.getUTCMonth();
+  for (const row of [...rows].sort(
+    (a, b) => Date.parse(b.createdTime) - Date.parse(a.createdTime),
+  )) {
+    const date = new Date(row.createdTime),
+      day = Math.floor(+date / 86400000);
+    if (!Number.isFinite(day) || day > today) continue;
+    const groups: string[] = [];
+    if (today - day < 7) groups.push("day" + day);
+    const week = Math.floor((day + 3) / 7);
+    if (Math.floor((today + 3) / 7) - week < 4) groups.push("week" + week);
+    if (month(new Date(now)) - month(date) < 12)
+      groups.push("month" + month(date));
+    if (groups.every((g) => seen.has(g))) expired.push(row.id);
+    groups.forEach((g) => seen.add(g));
+  }
+  return expired;
+}
+async function snapshot(row: Drive) {
   const files = await connectDrive(row);
-  await drainDrive(row, files);
   const data = await manifest(row);
   const parent = await files.folder("Backups", row.root, "backups");
-  await files.upload(
+  const bytes = Buffer.from(JSON.stringify(data, null, 2));
+  const id = await files.upload(
     parent,
     data.created_at.replaceAll(":", "-") + ".json",
     "application/json",
-    Buffer.from(JSON.stringify(data, null, 2)),
+    bytes,
+    row.id,
   );
-  await service()
+  const copy = Buffer.from(await (await files.read(id)).arrayBuffer());
+  if (!copy.equals(bytes)) throw Error("Backup verification failed");
+  const entries = await files.snapshots(parent, row.id);
+  if (entries.some((item) => item.id === id)) {
+    for (const old of expiredSnapshots(entries)
+      .filter((key) => key !== id)
+      .slice(0, 12))
+      await files.trash(old);
+  }
+  const { error } = await service()
     .from("drives")
-    .update({ backed_up: data.created_at })
+    .update({ backed_up: data.created_at, failed_at: null })
+    .eq("id", row.id)
+    .select("id")
+    .single();
+  if (error) throw error;
+}
+export async function backup(row: Drive, retries = 1) {
+  const db = service();
+  const now = new Date().toISOString();
+  const attempt = await db
+    .from("drives")
+    .update({ attempted_at: now })
     .eq("id", row.id);
+  if (attempt.error) throw attempt.error;
+  for (let i = 0; ; i++) {
+    try {
+      await snapshot(row);
+      break;
+    } catch (e) {
+      if (i >= retries) {
+        await db
+          .from("drives")
+          .update({ failed_at: new Date().toISOString() })
+          .eq("id", row.id);
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 600 * 2 ** i));
+    }
+  }
+  await drainDrive(row, await connectDrive(row)).catch(() =>
+    console.error("Drive trash cleanup pending"),
+  );
 }
 export async function migrateOne(row: Drive, source: Drive | null) {
   const db = service();

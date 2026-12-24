@@ -22,6 +22,7 @@ import {
   inlineLimit,
   maxSize,
 } from "../lib/types";
+import { zipParts, pictures } from "../lib/export";
 import Storage from "./Storage";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
@@ -96,17 +97,64 @@ export default function Album() {
   );
   const index = photos.findIndex((p) => p.id === focus),
     photo = photos[index];
-  const step = (by: number) =>
+  const total = data?.total ?? photos.length;
+  const step = (by: number) => {
+    if (index === photos.length - 1 && by === 1 && photos.length < total) {
+      more(true);
+      return;
+    }
     view(photos[(index + by + photos.length) % photos.length].id);
+  };
   const family = data?.current?.id || "";
   const [shared, setShared] = useState(false);
+  const [resume, nextPart] = useState<(() => Promise<void>) | null>(null);
+  function browse(id: string) {
+    if (busy) return;
+    run(async () => {
+      await refresh(family, id);
+      select(id);
+      notice("");
+      nextPart(null);
+    });
+  }
+  const page = (offset: number) =>
+    api("?family=" + family + "&album=" + album + "&page&offset=" + offset);
+  function more(advance = false) {
+    run(async () => {
+      const result = await page(photos.length);
+      const added: Photo[] = result.photos.filter(
+        (p: Photo) => !photos.some((x) => x.id === p.id),
+      );
+      if (!added.length) {
+        await refresh();
+        view("");
+        notice("The album changed. We refreshed it.");
+        return;
+      }
+      set({ ...data!, photos: [...photos, ...added], total: result.total });
+      if (advance) view(added[0].id);
+    });
+  }
   useEffect(() => {
     let active = true;
     setShared(false);
     if (album && family && !panel)
       post("audience", album)
         .then((info) => {
-          if (active) setShared(info.shared);
+          if (active) {
+            setShared(info.shared);
+            set((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    links: [
+                      ...(prev.links || []).filter((id) => id !== album),
+                      ...(info.shared ? [album] : []),
+                    ],
+                  }
+                : prev,
+            );
+          }
         })
         .catch(() => {
           if (active) warn("Could not verify album sharing.");
@@ -123,8 +171,14 @@ export default function Album() {
   }
   async function refresh(
     space = family || new URLSearchParams(location.search).get("family") || "",
+    target = space === family ? album : "",
   ) {
-    const next = await api("?family=" + encodeURIComponent(space));
+    const next = await api(
+      "?family=" +
+        encodeURIComponent(space) +
+        "&album=" +
+        encodeURIComponent(target),
+    );
     set(next);
     if (next.current)
       history.replaceState(null, "", "/?family=" + next.current.id);
@@ -166,34 +220,74 @@ export default function Album() {
     });
   }
   function archive() {
+    download(true);
+  }
+  function download(originals = false) {
+    nextPart(null);
     run(async () => {
-      const JSZip = (await import("jszip")).default,
-        zip = new JSZip();
-      const manifest = await api("?family=" + family + "&manifest");
-      zip.file("family.json", JSON.stringify(manifest, null, 2));
-      for (const [i, p] of manifest.photos.entries()) {
-        work("Archiving " + (i + 1) + " of " + manifest.photos.length);
-        const ref = manifest.files.find((r: any) => r.photo_id === p.id);
-        const res = await fetch(url(p) + "&original");
-        if (!res.ok || !res.headers.get("content-type")?.startsWith("image/"))
-          throw Error("Archive incomplete. Reconnect Drive and try again.");
-        const title =
-          manifest.albums.find((a: any) => a.id === p.album_id)?.title ||
-          "Photos";
-        zip.file(
-          title.replace(/[^\p{L}\p{N} _-]/gu, "_") +
-            "/" +
-            p.id +
-            "." +
-            (ref?.mime.split("/")[1] || "jpg"),
-          await res.blob(),
-        );
+      const manifest = originals
+        ? await api("?family=" + family + "&manifest")
+        : undefined;
+      async function* source() {
+        if (manifest) {
+          yield* manifest.photos;
+          return;
+        }
+        let offset = 0;
+        const seen = new Set<string>();
+        while (offset < total) {
+          const result = await page(offset);
+          if (
+            !result.photos.length ||
+            (result.total !== undefined && result.total !== total)
+          )
+            throw Error("Album changed. Refresh and try again.");
+          for (const p of result.photos) {
+            if (seen.has(p.id) || p.album_id !== album)
+              throw Error("Album changed. Refresh and try again.");
+            seen.add(p.id);
+            yield p;
+          }
+          offset += result.photos.length;
+        }
       }
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await zip.generateAsync({ type: "blob" }));
-      a.download = "family-archive.zip";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      const stream = zipParts(
+        pictures(
+          source(),
+          (i) =>
+            work(
+              "Downloading " + i + " of " + (manifest?.photos.length ?? total),
+            ),
+          manifest,
+        ),
+        manifest ? JSON.stringify(manifest, null, 2) : undefined,
+      );
+      async function save() {
+        nextPart(null);
+        const part = await stream.next();
+        if (part.done) return;
+        const { blob, part: n, last } = part.value;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download =
+          (originals ? "family-archive" : current!.title) +
+          (last && n === 1 ? "" : "-part-" + n) +
+          ".zip";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        if (!last) {
+          notice(
+            "Part " + n + " ready. Save all parts to complete the archive.",
+          );
+          nextPart(() => save);
+        } else {
+          await stream.next();
+          notice(
+            "All " + n + " ZIP " + (n === 1 ? "file" : "files") + " prepared.",
+          );
+        }
+      }
+      await save();
     });
   }
   useEffect(() => {
@@ -235,6 +329,7 @@ export default function Album() {
   function open(name = "") {
     if (busy) return;
     view("");
+    nextPart(null);
     show(name);
     notice("");
     warn("");
@@ -271,6 +366,7 @@ export default function Album() {
           const audience = await post("audience", albumId);
           if (
             audience.shared &&
+            audience.future !== false &&
             !confirm(
               "Anyone with this album’s link can see these photos and captions. Upload them?",
             )
@@ -310,10 +406,28 @@ export default function Album() {
           choose(failures);
           select(String(form.get("album")));
           if (failures.length) {
-            await refresh();
+            await refresh(family, albumId);
             throw Error(failures.length + " failed. " + message);
           }
+          await refresh(family, albumId);
+          show("");
+          return;
         } else await post(action, id, form);
+        if (action === "caption") {
+          set((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  photos: prev.photos.map((p) =>
+                    p.id === id
+                      ? { ...p, caption: String(form.get("caption")).trim() }
+                      : p,
+                  ),
+                }
+              : prev,
+          );
+          return;
+        }
         if (action === "comment") {
           el.reset();
           return;
@@ -332,7 +446,7 @@ export default function Album() {
         await post(action, id);
         if (action === "deleteAlbum") select("");
         view("");
-        await refresh();
+        await refresh(family, action === "deleteAlbum" ? "" : album);
       });
   }
   function add(list: FileList | null) {
@@ -348,31 +462,14 @@ export default function Album() {
     warn("");
     choose([...files, ...selected]);
   }
-  function zip() {
-    run(async () => {
-      const JSZip = (await import("jszip")).default,
-        archive = new JSZip();
-      for (const [i, p] of photos.entries()) {
-        work("Downloading " + (i + 1) + " of " + photos.length);
-        const res = await fetch(url(p));
-        if (!res.ok) throw Error("Could not download every photo. Try again.");
-        archive.file(
-          (p.taken_at || p.created_at).slice(0, 10) + "-" + p.id + ".jpg",
-          await res.blob(),
-        );
-      }
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(
-        await archive.generateAsync({ type: "blob" }),
-      );
-      a.download = current!.title + ".zip";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    });
-  }
   const status = (
     <>
       {message && !busy && <p role="status">{message}</p>}
+      {resume && !busy && (
+        <button className="primary" onClick={() => run(resume)}>
+          Download next ZIP part
+        </button>
+      )}
       {busy && <p role="status">{busy}</p>}
       {error && <p role="alert">{error}</p>}
     </>
@@ -410,6 +507,18 @@ export default function Album() {
       <Modal>
         <Emblem />
         <h2>Welcome to the family album</h2>
+        <p>
+          Your name and relationship are visible to family members. Before
+          joining, read our{" "}
+          <a href="/privacy" target="_blank" rel="noreferrer">
+            privacy policy
+          </a>{" "}
+          and{" "}
+          <a href="/terms" target="_blank" rel="noreferrer">
+            terms
+          </a>
+          .
+        </p>
         <form onSubmit={submit("profile")}>
           <label>
             Family display name
@@ -466,7 +575,7 @@ export default function Album() {
               className="outline"
               onClick={() =>
                 run(async () => {
-                  await refresh(space.id);
+                  await refresh(space.id, "");
                   select("");
                   show("");
                   notice("");
@@ -519,7 +628,7 @@ export default function Album() {
     <>
       <header>
         <div className="wrap flex items-center gap-3">
-          <button className="brand mr-auto" onClick={() => select("")}>
+          <button className="brand mr-auto" onClick={() => browse("")}>
             <Emblem />
             Our Family Album
           </button>
@@ -554,6 +663,21 @@ export default function Album() {
             Review family invitations ({pending.length})
           </button>
         )}
+        {owner &&
+          data.drive?.connected &&
+          (data.drive.failed ||
+            !data.drive.backed ||
+            Date.parse(data.drive.backed) < Date.now() - 36 * 3600000) && (
+            <div role="status" className="storage-card mt-4">
+              <p>
+                {data.drive.failed
+                  ? "The last backup failed. Check Drive and retry."
+                  : data.drive.backed
+                    ? "No recent backup. Check your Drive connection."
+                    : "No metadata backup yet. Open Storage & recovery to save one."}
+              </p>
+            </div>
+          )}
         {!data.drive?.connected && (
           <div className="storage-card mt-4">
             <p>
@@ -569,16 +693,19 @@ export default function Album() {
           </div>
         )}
         <nav className="flex gap-2 overflow-auto py-5">
-          <button className={!current ? "tab" : ""} onClick={() => select("")}>
+          <button className={!current ? "tab" : ""} onClick={() => browse("")}>
             All Memories
           </button>
           {data.albums.map((a) => (
             <button
               className={album === a.id ? "tab" : ""}
               key={a.id}
-              onClick={() => select(a.id)}
+              onClick={() => browse(a.id)}
             >
               {a.title}
+              {data.links?.includes(a.id) && (
+                <Share2 size={15} aria-label="Shared album" />
+              )}
             </button>
           ))}
         </nav>
@@ -586,12 +713,11 @@ export default function Album() {
           <div className="mr-auto">
             <h1>{current?.title || "All Memories"}</h1>
             <p>
-              {photos.length} {photos.length === 1 ? "photo" : "photos"} ·
-              Latest uploads first
+              {total} {total === 1 ? "photo" : "photos"} · Latest uploads first
             </p>
             {current && shared && (
               <p className="text-[#91452c] mt-2">
-                Anyone with the link can view this album.
+                A guest link is active for this album.
               </p>
             )}
           </div>
@@ -603,7 +729,11 @@ export default function Album() {
             </button>
           )}
           {current && !!photos.length && (
-            <button className="outline" disabled={!!busy} onClick={zip}>
+            <button
+              className="outline"
+              disabled={!!busy}
+              onClick={() => download()}
+            >
               <Download size={18} />
               Download ZIP
             </button>
@@ -653,6 +783,11 @@ export default function Album() {
             ))}
           </div>
         )}
+        {photos.length < total && (
+          <button disabled={!!busy} className="outline" onClick={() => more()}>
+            Load more photos ({photos.length} of {total})
+          </button>
+        )}
       </main>
       {panel && (
         <Modal close={() => open()}>
@@ -681,6 +816,25 @@ export default function Album() {
           {panel === "family" && (
             <>
               <h2>Family access</h2>
+              <h3>Active guest links</h3>
+              {!data.links?.length && <p>No shared albums</p>}
+              {data.albums
+                .filter((a) => data.links?.includes(a.id))
+                .map((a) => (
+                  <button
+                    key={a.id}
+                    className="outline"
+                    onClick={() =>
+                      run(async () => {
+                        await refresh(family, a.id);
+                        select(a.id);
+                        show("share");
+                      })
+                    }
+                  >
+                    {a.title} · Manage link
+                  </button>
+                ))}
               <p>
                 Invite a Google email for seven days. Share the sign-in link
                 privately. Only the matching account can accept.
@@ -848,7 +1002,7 @@ export default function Album() {
               </>
             )}
             <small>
-              {index + 1} / {photos.length}
+              {index + 1} / {total}
             </small>
           </div>
           <aside key={photo.id}>

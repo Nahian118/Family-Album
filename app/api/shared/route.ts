@@ -1,6 +1,7 @@
-import { authorizeLink, uuid } from "../../../lib/share";
+import { budget } from "../../../lib/budget";
+import { authorizeLink, unlock, uuid } from "../../../lib/share";
 import { service } from "../../../lib/server";
-import { list } from "../../../lib/archive";
+
 import { driveRow, connectDrive } from "../../../lib/drive";
 import sharp from "sharp";
 
@@ -15,8 +16,21 @@ const missing = () => new Response(null, { status: 404, headers });
 
 export async function GET(req: Request) {
   try {
-    const album = await authorizeLink(req.headers.get("authorization"));
-    if (!album) return missing();
+    const link = await authorizeLink(req.headers.get("authorization"));
+    if (!link) return missing();
+    const album = link.album_id;
+    const password = req.headers.get("x-album-password");
+    if (
+      !(await budget("guest:" + album, 600, 60)) ||
+      (password && !(await budget("unlock:" + album, 10, 60)))
+    )
+      return new Response(null, { status: 429, headers });
+    const proof = await unlock(
+      link,
+      password ? decodeURIComponent(password) : "",
+      req.headers.get("x-album-session"),
+    );
+    if (!proof) return new Response(null, { status: 401, headers });
     const db = service();
     const { data: entry, error } = await db
       .from("albums")
@@ -28,18 +42,29 @@ export async function GET(req: Request) {
     const params = new URL(req.url).searchParams;
     const photo = params.get("photo");
     if (photo === null) {
-      const photos = await list(
-        db
-          .from("photos")
-          .select("id,caption,taken_at,created_at")
-          .eq("family_id", entry.family_id)
-          .eq("album_id", album)
-          .order("created_at")
-          .order("id"),
-      );
+      const offset = Number(params.get("offset") || 0);
+      if (!Number.isSafeInteger(offset) || offset < 0) return missing();
+      let query = db
+        .from("photos")
+        .select("id,caption,taken_at,created_at", { count: "exact" })
+        .eq("family_id", entry.family_id)
+        .eq("album_id", album);
+      if (!link.future) query = query.lte("created_at", link.created_at);
+      const {
+        data: photos,
+        error,
+        count,
+      } = await query
+        .order("created_at")
+        .order("id")
+        .range(offset, offset + 29);
+      if (error) throw error;
       return Response.json(
         {
           title: entry.title,
+          total: count ?? photos.length,
+          downloads: link.downloads,
+          session: typeof proof === "string" ? proof : undefined,
           photos: photos.map((p) => ({
             id: p.id,
             caption: p.caption,
@@ -49,15 +74,20 @@ export async function GET(req: Request) {
         { headers },
       );
     }
-    if (!uuid.test(photo) || params.has("original") || params.has("download"))
+    if (
+      !uuid.test(photo) ||
+      params.has("original") ||
+      (params.has("download") && !link.downloads)
+    )
       return missing();
-    const { data: allowed, error: photoError } = await db
+    let check = db
       .from("photos")
       .select("id")
       .eq("album_id", album)
       .eq("family_id", entry.family_id)
-      .eq("id", photo)
-      .maybeSingle();
+      .eq("id", photo);
+    if (!link.future) check = check.lte("created_at", link.created_at);
+    const { data: allowed, error: photoError } = await check.maybeSingle();
     if (photoError) throw photoError;
     if (!allowed) return missing();
     const storage = db.storage.from("family-photos");
@@ -101,7 +131,16 @@ export async function GET(req: Request) {
       .jpeg({ quality: 88 })
       .toBuffer();
     return new Response(new Uint8Array(preview), {
-      headers: { ...headers, "Content-Type": "image/jpeg" },
+      headers: {
+        ...headers,
+        "Content-Type": "image/jpeg",
+        ...(params.has("download")
+          ? {
+              "Content-Disposition":
+                'attachment; filename="memory-' + photo + '.jpg"',
+            }
+          : {}),
+      },
     });
   } catch {
     return new Response(null, { status: 503, headers });

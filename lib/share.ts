@@ -1,86 +1,129 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual, scrypt } from "node:crypto";
+import { promisify } from "node:util";
 import QRCode from "qrcode";
 import { service } from "./server";
-
+import { seal, unseal } from "./drive";
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const keyPattern = /^[a-f0-9]{64}$/;
-const filePattern = /^[a-f0-9]{64}\.png$/;
-function store() {
-  return service().storage.from("family-photos");
+const derive = promisify(scrypt);
+type LinkRow = {
+  album_id: string;
+  token: string;
+  passhash: string | null;
+  created_at: string;
+  expires_at: string | null;
+  future: boolean;
+  downloads: boolean;
+};
+function table() {
+  return service().from("album_links");
 }
-function directory(album: string) {
-  if (!uuid.test(album)) throw Error("Invalid album");
-  return "shares/" + album;
-}
-
-// The private QR image is the revocable record. List the directory on every
-// request instead of caching object bytes or trusting a previously signed URL.
-async function records(album: string) {
-  const { data, error } = await store().list(directory(album), {
-    limit: 100,
-    sortBy: { column: "name", order: "asc" },
-  });
+export async function activeLink(album: string) {
+  if (!uuid.test(album)) return null;
+  const { data, error } = await table()
+    .select("*")
+    .eq("album_id", album)
+    .maybeSingle();
   if (error) throw error;
-  return data
-    .filter((item) => item.id && filePattern.test(item.name))
-    .map((item) => item.name.slice(0, -4));
-}
-export async function isShared(album: string) {
-  return (await records(album)).length > 0;
+  if (!data || (data.expires_at && !(Date.parse(data.expires_at) > Date.now())))
+    return null;
+  return data as LinkRow;
 }
 export async function authorizeLink(header: string | null) {
-  if (!header?.startsWith("Bearer ")) return null;
-  const parts = header.slice(7).split(".");
-  const [album, key] = parts;
-  if (parts.length !== 2 || !uuid.test(album) || !keyPattern.test(key))
+  const parts = header?.match(/^Bearer ([0-9a-f-]{36})\.([0-9a-f]{64})$/);
+  if (!parts) return null;
+  const row = await activeLink(parts[1]);
+  if (
+    !row ||
+    !timingSafeEqual(
+      Buffer.from(unseal(row.token, "link:" + parts[1])),
+      Buffer.from(parts[2]),
+    )
+  )
     return null;
-  const [current] = await records(album);
-  return current && timingSafeEqual(Buffer.from(current), Buffer.from(key))
-    ? album
-    : null;
+  return row;
 }
-export async function revokeLinks(album: string) {
-  const keys = await records(album);
-  if (!keys.length) return;
-  const { error } = await store().remove(
-    keys.map((key) => directory(album) + "/" + key + ".png"),
-  );
-  if (error || (await records(album)).length) throw Error("Link still active");
+export async function unlock(
+  row: LinkRow,
+  password: string,
+  proof: string | null,
+) {
+  if (!row.passhash) return true;
+  if (proof) {
+    try {
+      if (Number(unseal(proof, "guest:" + row.token)) > Date.now()) return true;
+    } catch {}
+  }
+  if (password.length < 8 || password.length > 128) return false;
+  const [salt, digest] = row.passhash.split(".");
+  const hash = (await derive(password, salt, 32)) as Buffer;
+  return timingSafeEqual(hash, Buffer.from(digest, "hex"))
+    ? seal(String(Date.now() + 3600000), "guest:" + row.token)
+    : false;
 }
 export async function manageShare(
   album: string,
   action: string,
-): Promise<{ url: string | null; qr?: string }> {
+  options?: {
+    expires: string;
+    future: boolean;
+    downloads: boolean;
+    password: string;
+  },
+) {
+  if (!uuid.test(album)) throw Error();
   if (action === "revokeShare") {
-    await revokeLinks(album);
+    const { error } = await table().delete().eq("album_id", album);
+    if (error) throw error;
     return { url: null };
   }
-  if (action === "replaceShare") await revokeLinks(album);
-  let [key] = await records(album);
-  if (!key && action === "shareStatus") return { url: null };
-  const create = !key;
-  if (create) key = randomBytes(32).toString("hex");
+  let row = await activeLink(album);
+  if (action === "replaceShare" || (!row && action === "enableShare")) {
+    const {
+      expires = new Date(Date.now() + 7 * 86400000).toISOString(),
+      future = false,
+      downloads = false,
+      password = "",
+    } = options || {};
+    if (expires !== "never" && !(Date.parse(expires) > Date.now()))
+      throw Error("Invalid expiry");
+    if (password && (password.length < 8 || password.length > 128))
+      throw Error("Invalid password");
+    const salt = randomBytes(16).toString("hex");
+    const passhash = password
+      ? salt +
+        "." +
+        ((await derive(password, salt, 32)) as Buffer).toString("hex")
+      : null;
+    const { data, error } = await table()
+      .upsert({
+        album_id: album,
+        token: seal(randomBytes(32).toString("hex"), "link:" + album),
+        expires_at: expires === "never" ? null : expires,
+        passhash,
+        future,
+        downloads,
+        created_at: new Date().toISOString(),
+      })
+      .select()
+      .single();
+    if (error) throw error;
+    row = data;
+  }
+  if (!row) return { url: null };
   const url = new URL("/shared", process.env.APP_URL);
-  url.hash = album + "." + key;
-  const qr = await QRCode.toBuffer(url.href, {
+  url.hash = album + "." + unseal(row.token, "link:" + album);
+  const qr = await QRCode.toDataURL(url.href, {
     width: 320,
     margin: 3,
     errorCorrectionLevel: "M",
     color: { dark: "#2D2A26" },
   });
-  if (create) {
-    const { error } = await store().upload(
-      directory(album) + "/" + key + ".png",
-      qr,
-      { contentType: "image/png", cacheControl: "0", upsert: false },
-    );
-    if (error) throw error;
-    // Concurrent enables converge on one link and revocation removes every record.
-    if ((await records(album))[0] !== key)
-      return manageShare(album, "shareStatus");
-  }
   return {
     url: url.href,
-    qr: "data:image/png;base64," + qr.toString("base64"),
+    qr,
+    expires: row.expires_at,
+    future: row.future,
+    downloads: row.downloads,
+    protected: !!row.passhash,
   };
 }

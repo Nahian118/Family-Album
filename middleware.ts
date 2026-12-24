@@ -5,6 +5,10 @@ export async function middleware(req: NextRequest) {
   if (
     [
       "/login",
+      "/about",
+      "/terms",
+      "/privacy",
+      "/api/csp",
       "/auth/google",
       "/auth/callback",
       "/api/backup",

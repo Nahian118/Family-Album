@@ -11,7 +11,13 @@ import {
 } from "lucide-react";
 import Emblem from "../Emblem";
 type Picture = { id: string; caption: string; date: string };
-type Album = { title: string; photos: Picture[] };
+type Album = {
+  title: string;
+  photos: Picture[];
+  total?: number;
+  downloads?: boolean;
+  session?: string;
+};
 function date(value: string) {
   return new Date(value + "T12:00:00").toLocaleDateString("en-GB", {
     day: "numeric",
@@ -19,9 +25,19 @@ function date(value: string) {
     year: "numeric",
   });
 }
-function request(token: string, signal: AbortSignal, query = "") {
+function request(
+  token: string,
+  signal: AbortSignal,
+  query = "",
+  password = "",
+) {
+  const [key, proof] = token.split("|");
   return fetch("/api/shared" + query, {
-    headers: { Authorization: "Bearer " + token },
+    headers: {
+      Authorization: "Bearer " + key,
+      ...(proof ? { "X-Album-Session": proof } : {}),
+      ...(password ? { "X-Album-Password": encodeURIComponent(password) } : {}),
+    },
     credentials: "omit",
     cache: "no-store",
     redirect: "error",
@@ -32,15 +48,22 @@ function PictureView({
   photo,
   token,
   large = false,
+  onReady,
+  download,
 }: {
   photo: Picture;
   token: string;
   large?: boolean;
+  onReady?: () => void;
+  download?: boolean;
 }) {
+  const [attempt, retry] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState(""),
     [failed, warn] = useState(false);
   useEffect(() => {
+    setSrc("");
+    warn(false);
     let href = "";
     const abort = new AbortController();
     async function load() {
@@ -75,13 +98,35 @@ function PictureView({
       observer.disconnect();
       if (href) URL.revokeObjectURL(href);
     };
-  }, [photo.id, token, large]);
+  }, [photo.id, token, large, attempt]);
   return (
     <div ref={frame} className={large ? "guest-image" : "guest-thumb"}>
-      {src ? (
-        <img src={src} alt={photo.caption || "Album photo"} draggable={false} />
+      {failed ? (
+        <span>
+          Photo unavailable{" "}
+          {large && <button onClick={() => retry(attempt + 1)}>Retry</button>}
+        </span>
+      ) : src ? (
+        <>
+          <img
+            src={src}
+            alt={photo.caption || "Album photo"}
+            draggable={false}
+            onLoad={onReady}
+            onError={() => warn(true)}
+          />
+          {download && (
+            <a
+              className="guest-save"
+              download={"memory-" + photo.id + ".jpg"}
+              href={src}
+            >
+              Save preview
+            </a>
+          )}
+        </>
       ) : (
-        <small>{failed ? "Photo unavailable" : "Loading…"}</small>
+        <small>Loading…</small>
       )}
     </div>
   );
@@ -90,7 +135,13 @@ export default function SharedAlbum() {
   const [token, key] = useState(""),
     [album, setAlbum] = useState<Album>(),
     [error, warn] = useState("");
-  const [index, select] = useState(-1),
+  const [ready, rendered] = useState(""),
+    [locked, lock] = useState(false),
+    [attempt, attemptSet] = useState(0);
+  const password = useRef(""),
+    session = useRef(""),
+    pages = useRef(1);
+  const [index, setIndex] = useState(-1),
     [playing, play] = useState(false),
     [full, expand] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null),
@@ -98,6 +149,10 @@ export default function SharedAlbum() {
   const photos = album?.photos || [],
     count = photos.length,
     photo = photos[index];
+  const select = (i: number) => {
+    if (i !== index) rendered("");
+    setIndex(i);
+  };
   useEffect(() => {
     const token = location.hash.slice(1);
     if (!/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(token)) {
@@ -105,21 +160,60 @@ export default function SharedAlbum() {
       return;
     }
     const abort = new AbortController();
-    key(token);
+    const credential = () => token + "|" + session.current;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const res = await request(token, abort.signal);
+        const pass = password.current;
+        password.current = "";
+        const res = await request(credential(), abort.signal, "", pass);
         if (abort.signal.aborted) return;
+        if (res.status === 401 || res.status === 429) {
+          lock(res.status === 401);
+          session.current = "";
+          setAlbum(undefined);
+          setIndex(-1);
+          play(false);
+          rendered("");
+          warn(
+            res.status === 429
+              ? "Too many requests. Wait a minute and retry."
+              : pass
+                ? "Check the password."
+                : "Enter the album password.",
+          );
+          if (res.status === 429) timer = setTimeout(refresh, 60000);
+          return;
+        }
         if (res.status === 404) {
           setAlbum(undefined);
           select(-1);
           play(false);
+          lock(false);
           warn("This album link is no longer available.");
           return;
         }
         if (!res.ok) throw Error();
-        const data = await res.json();
+        const data: Album = await res.json();
+        if (abort.signal.aborted) return;
+        if (data.session) session.current = data.session;
+        for (
+          let i = 1;
+          i < pages.current && data.photos.length < (data.total || 0);
+          i++
+        ) {
+          const more = await request(
+            credential(),
+            abort.signal,
+            "?offset=" + data.photos.length,
+          );
+          if (!more.ok) throw Error();
+          const next = await more.json();
+          if (!next.photos.length) break;
+          data.photos.push(...next.photos);
+        }
+        lock(false);
+        key(credential());
         if (abort.signal.aborted) return;
         setAlbum(data);
         warn("");
@@ -137,10 +231,58 @@ export default function SharedAlbum() {
       abort.abort();
       clearTimeout(timer);
     };
-  }, []);
+  }, [attempt]);
+  const [loading, moreBusy] = useState(false);
+  const more = useCallback(
+    async (advance = false) => {
+      if (loading) return;
+      moreBusy(true);
+      try {
+        const res = await request(
+          token,
+          new AbortController().signal,
+          "?offset=" + count,
+        );
+        if (!res.ok) throw Error();
+        const next: Album = await res.json();
+        pages.current++;
+        setAlbum((prev) =>
+          prev
+            ? {
+                ...prev,
+                total: next.total,
+                photos: [
+                  ...prev.photos,
+                  ...next.photos.filter(
+                    (p) => !prev.photos.some((a) => a.id === p.id),
+                  ),
+                ],
+              }
+            : prev,
+        );
+        if (advance && next.photos.length) {
+          rendered("");
+          setIndex((i) => (i === count - 1 ? count : i));
+        }
+      } catch {
+        play(false);
+        warn("Could not load more photos. Refresh to retry.");
+      } finally {
+        moreBusy(false);
+      }
+    },
+    [token, count, loading],
+  );
   const step = useCallback(
-    (n: number) => select((i) => (i + count + n) % count),
-    [count],
+    (n: number) => {
+      if (n > 0 && index === count - 1 && count < (album?.total || 0)) {
+        void more(true);
+        return;
+      }
+      rendered("");
+      setIndex((i) => (i + count + n) % count);
+    },
+    [count, index, album?.total, more],
   );
   const close = () => {
     play(false);
@@ -155,23 +297,27 @@ export default function SharedAlbum() {
     const el = dialog.current!;
     el.showModal();
     const onFull = () => expand(document.fullscreenElement === el);
+    document.addEventListener("fullscreenchange", onFull);
+    return () => {
+      el.close();
+      document.removeEventListener("fullscreenchange", onFull);
+    };
+  }, [!!photo]);
+  useEffect(() => {
+    if (!photo) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowLeft") step(-1);
       if (e.key === "ArrowRight") step(1);
     };
-    document.addEventListener("fullscreenchange", onFull);
     window.addEventListener("keydown", onKey);
-    return () => {
-      el.close();
-      window.removeEventListener("keydown", onKey);
-      document.removeEventListener("fullscreenchange", onFull);
-    };
+    return () => window.removeEventListener("keydown", onKey);
   }, [!!photo, step]);
   useEffect(() => {
-    if (!playing || !photo || count < 2) return;
+    if (!playing || !photo || ready !== photo.id || loading || count < 2)
+      return;
     const interval = setTimeout(() => step(1), 5500);
     return () => clearTimeout(interval);
-  }, [playing, photo?.id, count, step]);
+  }, [playing, photo?.id, count, step, ready, loading]);
   if (!album)
     return (
       <main className="min-h-screen grid place-content-center text-center p-6">
@@ -179,6 +325,27 @@ export default function SharedAlbum() {
           <Emblem />
         </div>
         <h2>{error || "Opening album…"}</h2>
+        {locked && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              password.current = String(
+                new FormData(e.currentTarget).get("password"),
+              );
+              attemptSet((v) => v + 1);
+            }}
+          >
+            <input
+              type="password"
+              name="password"
+              placeholder="Album password"
+              aria-label="Album password"
+              maxLength={128}
+              required
+            />
+            <button className="primary">Open album</button>
+          </form>
+        )}
       </main>
     );
   return (
@@ -189,7 +356,7 @@ export default function SharedAlbum() {
         <p>
           {count === 0
             ? "No photos yet"
-            : count + " " + (count === 1 ? "photo" : "photos")}
+            : (album.total ?? count) + " " + (count === 1 ? "photo" : "photos")}
         </p>
         {count > 0 && (
           <button
@@ -213,6 +380,12 @@ export default function SharedAlbum() {
           </button>
         ))}
       </div>
+      {error && <p role="alert">{error}</p>}
+      {count < (album.total || 0) && (
+        <button className="outline" disabled={loading} onClick={() => more()}>
+          Load more photos
+        </button>
+      )}
       {photo && (
         <dialog
           className="showcase"
@@ -228,7 +401,7 @@ export default function SharedAlbum() {
               <X />
             </button>
             <span className="mr-auto">
-              {index + 1} / {count}
+              {index + 1} / {album.total ?? count}
             </span>
             {count > 1 && (
               <button onClick={() => play(!playing)}>
@@ -262,7 +435,14 @@ export default function SharedAlbum() {
               touch.current = null;
             }}
           >
-            <PictureView key={photo.id} photo={photo} token={token} large />
+            <PictureView
+              key={photo.id}
+              photo={photo}
+              token={token}
+              large
+              download={album.downloads}
+              onReady={() => rendered(photo.id)}
+            />
             {count > 1 && (
               <>
                 <button aria-label="Previous photo" onClick={() => step(-1)}>
@@ -275,6 +455,7 @@ export default function SharedAlbum() {
             )}
           </div>
           <div className="text-center py-4 px-6 max-h-[22dvh] overflow-auto">
+            {error && <p role="alert">{error}</p>}
             <div className="text-lg">{photo.caption}</div>
             <time>{date(photo.date)}</time>
           </div>

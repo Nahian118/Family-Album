@@ -84,6 +84,20 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
     assert.equal(await count("photo_cleanup"), 2);
     assert.equal(await count("comments"), 0);
     await db.exec(readFileSync("supabase/migrations/002_spaces.sql", "utf8"));
+    await db.exec(readFileSync("supabase/migrations/003_safety.sql", "utf8"));
+    await as(1);
+    await assert.rejects(db.exec("select * from album_links"));
+    await assert.rejects(db.exec("select consume_budget('test',1,60)"));
+    await db.exec("reset role; set role service_role");
+    for (const expected of [true, false])
+      assert.equal(
+        (
+          await db.query<{ ok: boolean }>(
+            "select consume_budget('test',1,60) as ok",
+          )
+        ).rows[0].ok,
+        expected,
+      );
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
     const second = (
@@ -117,11 +131,18 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
     assert.equal(await count("drive_trash"), 0);
     await as(2);
     assert.equal(
-      (await db.query<{role:string}>(`select space_role('${second}') role`)).rows[0].role,
+      (await db.query<{ role: string }>(`select space_role('${second}') role`))
+        .rows[0].role,
       "owner",
     );
     await db.exec("delete from photos; reset role");
     assert.equal(await count("drive_trash"), 2);
+    await as(1);
+    await db.exec("select create_space('third');select create_space('fourth')");
+    await assert.rejects(
+      db.exec("select create_space('extra')"),
+      /try again later/,
+    );
   } finally {
     await db.close();
   }

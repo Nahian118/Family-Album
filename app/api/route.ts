@@ -2,7 +2,9 @@ import { backup, list, manifest, migrateOne } from "../../lib/archive";
 import { driveRow, connectDrive, drainDrive } from "../../lib/drive";
 import { session, service } from "../../lib/server";
 import { access } from "../../lib/access";
-import { isShared, manageShare, revokeLinks, uuid } from "../../lib/share";
+import { clean } from "../../lib/maintenance";
+import { budget } from "../../lib/budget";
+import { activeLink, manageShare, uuid } from "../../lib/share";
 import { processPhoto } from "../../lib/image";
 import { formats, inlineLimit, maxSize } from "../../lib/types";
 export const maxDuration = 60;
@@ -14,18 +16,6 @@ const json = (value: unknown, status = 200) =>
 const fail = (error: string, status = 400) => json({ error }, status);
 const bucket = "family-photos";
 const paths = (id: string) => [id + "/full.jpg", id + "/thumb.webp"];
-async function clean() {
-  const admin = service();
-  for (;;) {
-    const { data } = await admin.from("photo_cleanup").select("id").limit(100);
-    if (!data?.length) return;
-    const ids = data.map((row) => row.id);
-    if ((await admin.storage.from(bucket).remove(ids.flatMap(paths))).error)
-      return;
-    if ((await admin.from("photo_cleanup").delete().in("id", ids)).error)
-      return;
-  }
-}
 
 export async function GET(req: Request) {
   try {
@@ -152,9 +142,34 @@ async function read(req: Request) {
   if (params.has("quota")) {
     if (!owner || !row || params.get("family") !== space)
       return fail("Owner only", 403);
-    return json((await (await connectDrive(row)).about()).storageQuota);
+    const files = await connectDrive(row);
+    await files.check(row.root);
+    return json((await files.about()).storageQuota);
   }
-  const [albums, photos, invites] = await Promise.all([
+  const offset = Number(params.get("offset") || 0),
+    album = params.get("album");
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    (album && !uuid.test(album))
+  )
+    return fail("Invalid page");
+  let feed = db
+    .from("photos")
+    .select("*,profiles(*)", { count: "exact" })
+    .eq("family_id", space);
+  if (album) feed = feed.eq("album_id", album);
+  const page = feed
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range(offset, offset + 29);
+  if (params.has("page")) {
+    if (params.get("family") !== space) return fail("Family unavailable.", 403);
+    const { data, error, count } = await page;
+    if (error) throw error;
+    return json({ photos: data, total: count });
+  }
+  const [albums, result, invites] = await Promise.all([
     list(
       db
         .from("albums")
@@ -163,14 +178,7 @@ async function read(req: Request) {
         .order("created_at", { ascending: false })
         .order("id"),
     ),
-    list(
-      db
-        .from("photos")
-        .select("*,profiles(*)")
-        .eq("family_id", space)
-        .order("created_at", { ascending: false })
-        .order("id"),
-    ),
+    page,
     me.admin
       ? list(
           db
@@ -181,7 +189,27 @@ async function read(req: Request) {
         )
       : [],
   ]);
+  if (result.error) throw result.error;
+  const photos = result.data,
+    total = result.count;
+  const links: string[] = [];
+  if (me.admin) {
+    for (let start = 0; start < albums.length; start += 50) {
+      const { data, error } = await service()
+        .from("album_links")
+        .select("album_id,expires_at")
+        .in(
+          "album_id",
+          albums.slice(start, start + 50).map((a) => a.id),
+        );
+      if (error) throw error;
+      for (const l of data)
+        if (!l.expires_at || Date.parse(l.expires_at) > Date.now())
+          links.push(l.album_id);
+    }
+  }
   const drive = {
+    failed: owner ? row?.failed_at : undefined,
     connected: !!row?.secret,
     account: owner ? row?.account : undefined,
     folder: owner ? row?.folder : undefined,
@@ -191,7 +219,18 @@ async function read(req: Request) {
         ? { manager: pending.manager, ready: !!pending.secret }
         : null,
   };
-  return json({ me, profile, spaces, current, drive, albums, photos, invites });
+  return json({
+    me,
+    profile,
+    spaces,
+    current,
+    drive,
+    albums,
+    photos,
+    invites,
+    total,
+    links,
+  });
 }
 export async function POST(req: Request) {
   try {
@@ -219,8 +258,24 @@ async function write(req: Request) {
     await db.auth.signOut({ scope: "local" });
     return json(true);
   }
+  const limited = () => fail("Too many requests. Please try again later.", 429);
+  if (
+    ["stage", "upload", "enableShare", "replaceShare", "backup"].includes(
+      action,
+    )
+  ) {
+    const kind = action.endsWith("Share") ? "link" : action;
+    if (
+      !(await budget(
+        kind + ":" + me.id,
+        kind === "link" ? 20 : kind === "backup" ? 6 : 100,
+      ))
+    )
+      return limited();
+  }
   const done = async (query: any) => {
     const { data, error } = await query.select();
+    if (error?.code === "PT429") return limited();
     if (error?.code === "23505") return fail("That entry already exists.");
     if (error || !data?.length)
       return fail(
@@ -248,6 +303,7 @@ async function write(req: Request) {
     const { data, error } = await db.rpc("create_space", {
       title: field("title"),
     });
+    if (error?.code === "PT429") return limited();
     return error ? fail("Could not create the family.") : json(data);
   }
   if (action === "accept" || action === "decline") {
@@ -281,9 +337,19 @@ async function write(req: Request) {
       .maybeSingle();
     if (!album) return fail("Album unavailable.", 404);
     try {
-      if (action === "audience")
-        return json({ shared: await isShared(album.id) });
-      return json(await manageShare(album.id, action));
+      if (action === "audience") {
+        const link = await activeLink(album.id);
+        return json({ shared: !!link, future: !!link?.future });
+      }
+      return json(
+        await manageShare(album.id, action, {
+          expires:
+            field("expires") || new Date(Date.now() + 604800000).toISOString(),
+          future: field("future") === "true",
+          downloads: field("downloads") === "true",
+          password: String(form.get("password") || ""),
+        }),
+      );
     } catch {
       return fail(
         "Could not verify link access. Reopen sharing to check its current status.",
@@ -399,10 +465,6 @@ async function write(req: Request) {
         .eq("id", id),
     );
     if (response.ok) {
-      if (action === "deleteAlbum")
-        await revokeLinks(id).catch(() =>
-          console.error("Unused album QR cleanup pending"),
-        );
       await clean().catch(() => console.error("Cleanup pending"));
       if (row?.secret)
         await connectDrive(row)
@@ -436,18 +498,6 @@ async function write(req: Request) {
       )
         return fail("Invalid file type or size.");
       if (action === "stage") {
-        // Recover interrupted uploads on subsequent visits, without a cron job.
-        const { data: pending } = await storage.list("incoming", {
-          limit: 100,
-          sortBy: { column: "created_at", order: "asc" },
-        });
-        const stale = pending?.filter(
-          (item) =>
-            item.created_at &&
-            Date.parse(item.created_at) < Date.now() - 2 * 3600000,
-        );
-        if (stale?.length)
-          await storage.remove(stale.map((item) => "incoming/" + item.name));
         const ticket = crypto.randomUUID();
         const { data } = await storage.createSignedUploadUrl(
           temporary(ticket),

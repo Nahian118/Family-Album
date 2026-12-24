@@ -277,7 +277,31 @@ form {
   gap: 16px;
   margin-top: 20px;
 }
-input:not([type="file"]),
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  accent-color: var(--clay);
+  margin-right: 6px;
+}
+.guest-save {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: #191511cc;
+  padding: 8px;
+  border-radius: 8px;
+}
+.info a:not(.primary) {
+  color: var(--clay);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.info h2 {
+  margin-top: 32px;
+  margin-bottom: 10px;
+}
+input:not([type="file"]):not([type="checkbox"]),
 textarea,
 select {
   display: block;

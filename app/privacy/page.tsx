@@ -1,0 +1,77 @@
+import Info from "../Info";
+export const metadata = { title: "Privacy policy · Album Memories" };
+export default function Privacy() {
+  return (
+    <Info>
+      <h1>Privacy policy</h1>
+      <p>Album Memories · 24 December 2026</p>
+      <h2>Signing in and joining a family</h2>
+      <p>
+        Supabase uses your Google account identity and verified email to check
+        invitations. Session cookies keep you signed in. A sign-in can create an
+        authentication record even if you cannot enter a family. We store
+        invitations, membership, your display name and relationship, and the
+        captions, dates and comments you add. Family members see your profile
+        and contributions. Owners and admins see membership emails. Invitations
+        expire after seven days. Expired invitations can remain in the admin
+        list until removed.
+      </p>
+      <h2>Photos and Google Drive</h2>
+      <p>
+        The owner authorizes access to files the app creates or that they select
+        through Google. We use the connected account email, storage usage,
+        folder and file identifiers and an encrypted refresh token to organize
+        files, display photos and run backups. The app saves original images,
+        including any GPS data, and processed copies on the owner’s Drive.
+        Family members see copies with embedded metadata removed. A nominated
+        admin who accepts a transfer can copy originals to their Drive. The
+        former owner keeps their files.
+      </p>
+      <h2>Processing and storage</h2>
+      <p>
+        Vercel runs the app. Supabase stores records, thumbnails and any older
+        photos saved there. Larger uploads pass through private temporary
+        storage. The app removes the temporary file after retrieval. A daily
+        task checks for abandoned uploads older than two hours. These can remain
+        for about 26 hours or longer if a job is delayed or fails. Technical
+        logs and short-lived request counters help us diagnose failures and
+        limit abuse. We do not sell Google data or use it for advertising. Our
+        use of Google API data follows the{" "}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy">
+          Google API Services User Data Policy
+        </a>
+        , including Limited Use requirements.
+      </p>
+      <h2>Sharing outside the family</h2>
+      <p>
+        Anyone with an active guest link and any required password can see the
+        album title, previews, captions and dates. Admins can include future
+        uploads. Links can be forwarded and images saved, even with downloads
+        switched off. Revocation or expiry stops new requests. It cannot recall
+        saved copies.
+      </p>
+      <h2>Retention and deletion</h2>
+      <p>
+        We keep album records until deleted. You can delete your uploads or ask
+        an admin to remove content or access. Deletion queues files for cleanup,
+        including moving connected Drive copies to Trash. Disconnected storage
+        can delay cleanup. Daily metadata snapshots include membership emails,
+        profiles associated with contributions, captions, comments and file
+        references. New snapshots rotate across seven days, four weeks and
+        twelve months when backups succeed. Earlier backups, copies on other
+        drives and downloaded archives may remain until their holders remove
+        them.
+      </p>
+      <p className="mt-4">
+        Disconnect in Storage &amp; recovery to clear the stored Drive token.
+        You can also{" "}
+        <a href="https://myaccount.google.com/connections">
+          revoke Google access
+        </a>
+        . Neither action deletes existing Drive files. For account deletion,
+        access to your data or corrections, contact us below using your sign-in
+        email.
+      </p>
+    </Info>
+  );
+}

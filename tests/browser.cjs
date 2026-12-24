@@ -54,7 +54,16 @@ async function check() {
       405,
     );
     assert.equal((await page.request.post(origin + "/api")).status(), 401);
-    console.log("Login and API gate passed");
+    for (const path of ["/about", "/privacy", "/terms"]) {
+      const r = await page.goto(origin + path);
+      assert.equal(page.url(), origin + path);
+      assert.equal(r.status(), 200);
+      assert.ok(r.headers()["content-security-policy-report-only"]);
+      assert.ok(
+        await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+      );
+    }
+    console.log("Login, API gate and public pages passed");
     // Render only the static application shell inside this test browser.
     // No app route, credentials, or live family records are involved.
     const profiles = { display_name: "Sara", relationship: "Cousin" };
@@ -95,7 +104,9 @@ async function check() {
       ]);
       return route.fulfill({ json: {} });
     });
-    await page.route(origin + "/api**", (route) => {
+    let slow = true,
+      locked = false;
+    await page.route(origin + "/api**", async (route) => {
       const request = route.request();
       if (request.url().startsWith(origin + "/api/shared")) {
         if (
@@ -103,11 +114,27 @@ async function check() {
           request.headers().authorization !== "Bearer " + link.split("#")[1]
         )
           return route.fulfill({ status: 404 });
+        if (
+          locked &&
+          request.headers()["x-album-password"] !== "guest-password" &&
+          request.headers()["x-album-session"] !== "guest-session"
+        )
+          return route.fulfill({ status: 401 });
+        if (
+          slow &&
+          request.url().includes("?photo=1") &&
+          !request.url().includes("thumb")
+        ) {
+          slow = false;
+          await new Promise((resolve) => setTimeout(resolve, 7000));
+        }
         if (request.url().includes("photo="))
           return route.fulfill({ path: "public/cover.webp" });
         return route.fulfill({
           json: {
             title: "Reunion",
+            session: locked ? "guest-session" : undefined,
+            downloads: locked,
             photos: data.photos.map((p) => ({ ...p, date: "2026-01-01" })),
           },
         });
@@ -142,25 +169,43 @@ async function check() {
         });
       if (request.url().includes("photo="))
         return route.fulfill({ path: "public/cover.webp" });
-      return route.fulfill({ json: data });
+      const offset = Number(new URL(request.url()).searchParams.get("offset"));
+      return route.fulfill({
+        json: {
+          ...data,
+          total: data.photos.length,
+          photos: data.photos.slice(offset, offset + 30),
+        },
+      });
     });
     await page.goto(origin + "/");
     await page.getByPlaceholder("Uncle Rahim").fill("Sara");
     await page.getByPlaceholder("Uncle", { exact: true }).fill("Cousin");
     await page.getByText("Open album").click();
-    await page.getByText("Reunion", { exact: true }).click();
+    await page.getByRole("button", { name: "Reunion", exact: true }).click();
     await page.getByText("Share album").click();
     await page.getByText("Enable anyone with the link").click();
     assert.equal(await page.getByLabel("Album link").inputValue(), link);
     await page.goto(link);
     await page.getByText("Play slideshow").click();
+    await page.waitForTimeout(6100);
+    assert.ok(await page.locator("dialog").getByText("1 / 2").isVisible());
+    await page.locator("dialog .guest-image img").waitFor();
+    await page.waitForTimeout(4200);
+    assert.ok(await page.locator("dialog").getByText("1 / 2").isVisible());
+    await page.locator("dialog").getByText("2 / 2").waitFor();
     await page.getByText("Pause").click();
-    await page.getByLabel("Next photo").click();
     await page.locator("dialog .guest-image img").waitFor();
     await page.locator("dialog").getByText("2 / 2").waitFor();
     await page.keyboard.press("Escape");
+    locked = true;
+    await page.reload();
+    await page.getByLabel("Album password").fill("guest-password");
+    await page.getByText("Open album").click();
+    await page.getByText("Play slideshow").click();
+    await page.getByText("Save preview").waitFor();
     await page.goto(origin + "/");
-    await page.getByText("Reunion", { exact: true }).click();
+    await page.getByRole("button", { name: "Reunion", exact: true }).click();
     await page.getByText("Share album").click();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByText("Stop sharing").click();
@@ -168,7 +213,7 @@ async function check() {
     await page.goto(link);
     await page.getByText("This album link is no longer available.").waitFor();
     await page.goto(origin + "/");
-    await page.getByText("Reunion", { exact: true }).click();
+    await page.getByRole("button", { name: "Reunion", exact: true }).click();
     console.log("Sharing, guest slideshow and revocation passed");
     await page.locator(".print").first().click();
     await page.getByLabel("Next photo").click();
@@ -216,6 +261,29 @@ async function check() {
     await page.keyboard.press("Escape");
     await page.getByText("Test family · Switch").click();
     await page.getByText("Create family").waitFor();
+    await page.keyboard.press("Escape");
+    data.photos = Array.from({ length: 33 }, (_, i) => ({
+      ...data.photos[0],
+      id: String(i + 1),
+      caption: "Page item " + (i + 1),
+    }));
+    await page.getByRole("button", { name: "Reunion", exact: true }).click();
+    await page.getByText("Load more photos", { exact: false }).waitFor();
+    assert.equal(await page.locator(".print").count(), 30);
+    await page.locator(".print").last().click();
+    await page.getByLabel("Next photo").click();
+    await page.getByText("31 / 33").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Reunion", exact: true }).click();
+    await page.getByText("Load more photos", { exact: false }).waitFor();
+    const [fullAlbum] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20000 }),
+      page.getByText("Download ZIP").click(),
+    ]);
+    const exported = await require("jszip").loadAsync(
+      fs.readFileSync(await fullAlbum.path()),
+    );
+    assert.equal(Object.keys(exported.files).length, 33);
     assert.deepEqual(errors, []);
     console.log(
       "Fixture onboarding, gallery, viewer, file selection and ZIP passed",

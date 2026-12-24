@@ -19,13 +19,19 @@ export default function Storage({
   const connect = "/api/drive?family=" + space.id;
   useEffect(() => {
     if (!owner || !drive.connected) return;
-    fetch("/api?family=" + space.id + "&quota")
+    const controller = new AbortController();
+    setQuota(undefined);
+    warn(false);
+    fetch("/api?family=" + space.id + "&quota", { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw Error();
         setQuota(await res.json());
       })
-      .catch(() => warn(true));
-  }, [space.id, drive.connected, owner]);
+      .catch(() => {
+        if (!controller.signal.aborted) warn(true);
+      });
+    return () => controller.abort();
+  }, [space.id, drive.connected, owner, drive.backed, drive.failed]);
   const gb = (n: number) => (n / 1e9).toFixed(2) + " GB";
   if (!owner)
     return (
@@ -55,7 +61,14 @@ export default function Storage({
       <div className="storage-card">
         <HardDrive />
         <strong>
-          Google Drive · {drive.connected ? "Connected" : "Disconnected"}
+          Google Drive ·{" "}
+          {failed
+            ? "Check connection"
+            : drive.connected
+              ? quota
+                ? "Connected"
+                : "Checking…"
+              : "Disconnected"}
         </strong>
         <p>
           {drive.account || "Only the family owner needs to connect Drive."}
@@ -76,8 +89,19 @@ export default function Storage({
           </>
         )}
         {failed && (
-          <p role="alert">Unable to check storage. Try reconnecting.</p>
+          <p role="alert">
+            Check that the family folder is private and still in Drive.
+            Reconnect the same account and run a metadata backup to verify
+            recovery.
+          </p>
         )}
+        <p>
+          Connecting allows this app to manage files it creates and folders you
+          select.{" "}
+          <a href="/privacy" target="_blank" rel="noreferrer">
+            Privacy policy
+          </a>
+        </p>
         <a className="primary" href={connect}>
           {drive.account
             ? "Reconnect the same account"
@@ -108,7 +132,18 @@ export default function Storage({
       </p>
       {drive.connected && (
         <>
-          <h3>Independent backups</h3>
+          <h3>Metadata backups</h3>
+          {drive.failed && (
+            <p role="alert">
+              Backup failed on {new Date(drive.failed).toLocaleString()}. Check
+              space and permissions, then retry below.
+            </p>
+          )}
+          <p>
+            The daily task saves and checks family records on this same Drive.
+            It keeps the latest snapshot for each of 7 days, 4 weeks and 12
+            months. Photos need a separate copy.
+          </p>
           <p>
             Last metadata backup ·{" "}
             {drive.backed
@@ -119,13 +154,16 @@ export default function Storage({
             <Archive size={17} />
             Back up metadata to Drive
           </button>
+          <h3>Independent copy</h3>
           <button className="outline" onClick={archive}>
             <Download size={17} />
             Download family archive
           </button>
           <p>
             Includes private originals and family records. Save it somewhere
-            secure. Large archives require enough browser memory.
+            secure outside this Drive. For large exports, keep this window open
+            and download every ZIP part. Each contains family.json. Check the
+            original files open offline.
           </p>
           <details>
             <summary>Existing Supabase photos</summary>

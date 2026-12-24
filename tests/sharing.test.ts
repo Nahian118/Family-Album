@@ -13,7 +13,9 @@ test("private album QR links scope the gallery and every image, and stop working
     b = randomUUID(),
     photo = randomUUID(),
     family = randomUUID();
-  const files = new Map<string, Buffer>();
+  process.env.DRIVE_KEY = Buffer.alloc(32, 3).toString("base64");
+  const files = new Map<string, any>();
+  let cutoff = "";
   const jpg = await sharp({
     create: { width: 2400, height: 1200, channels: 3, background: "#fff" },
   })
@@ -30,31 +32,23 @@ test("private album QR links scope the gallery and every image, and stop working
       assert.equal(url.hostname, "test.supabase.co");
       const path = url.pathname,
         params = url.searchParams;
-      if (path.endsWith("/object/list/family-photos")) {
-        const { prefix } = await req.json();
-        return Response.json(
-          [...files.keys()]
-            .filter((k) => k.startsWith(prefix))
-            .map((k) => ({ name: k.split("/").pop(), id: randomUUID() })),
-        );
-      }
-      if (req.method === "DELETE") {
-        const { prefixes } = await req.json();
-        for (const name of prefixes) files.delete(name);
-        return Response.json([]);
-      }
-      if (path.includes("/object/family-photos/") && req.method === "POST") {
-        files.set(
-          path.split("family-photos/")[1],
-          Buffer.from(await req.arrayBuffer()),
-        );
-        return Response.json({ Key: path, Id: randomUUID() });
+      if (path.endsWith("/consume_budget")) return Response.json(true);
+      if (path.endsWith("/album_links")) {
+        if (req.method === "POST") {
+          const row = await req.json();
+          files.set(row.album_id, row);
+          return Response.json(row);
+        }
+        const id = params.get("album_id")?.slice(3);
+        if (req.method === "DELETE") files.delete(id!);
+        return Response.json(files.has(id!) ? [files.get(id!)] : []);
       }
       if (path.endsWith("/albums")) {
         assert.equal(params.get("id"), "eq." + a);
         return Response.json([{ id: a, title: "Reunion", family_id: family }]);
       }
       if (path.endsWith("/photos")) {
+        cutoff = params.get("created_at") || "";
         assert.equal(params.get("album_id"), "eq." + a);
         assert.equal(params.get("family_id"), "eq." + family);
         if (params.has("id"))
@@ -79,10 +73,14 @@ test("private album QR links scope the gallery and every image, and stop working
       throw Error("Unexpected request " + path);
     },
   );
-  const open = (token: string, query = "") =>
+  const open = (
+    token: string,
+    query = "",
+    headers: Record<string, string> = {},
+  ) =>
     GET(
       new Request("https://album.example/api/shared" + query, {
-        headers: { Authorization: "Bearer " + token },
+        headers: { ...headers, Authorization: "Bearer " + token },
       }),
     );
   assert.equal((await manageShare(a, "shareStatus")).url, null);
@@ -90,15 +88,18 @@ test("private album QR links scope the gallery and every image, and stop working
   assert.ok(url && qr?.startsWith("data:image/png;base64,"));
   const token = new URL(url).hash.slice(1);
   assert.equal(files.size, 1);
-  assert.equal(await authorizeLink("Bearer " + token), a);
+  assert.equal((await authorizeLink("Bearer " + token))?.album_id, a);
   assert.equal((await open(token.replace(a, b))).status, 404);
   assert.equal((await open(token.slice(0, -1))).status, 404);
   const response = await open(token);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     title: "Reunion",
+    total: 1,
+    downloads: false,
     photos: [{ id: photo, caption: "Garden", date: "2026-10-01" }],
   });
+  assert.equal(cutoff, "lte." + files.get(a).created_at);
   const image = "?photo=" + photo;
   assert.equal((await open(token, image + "&original")).status, 404);
   assert.equal((await open(token, "?photo=" + randomUUID())).status, 404);
@@ -108,6 +109,8 @@ test("private album QR links scope the gallery and every image, and stop working
   const info = await sharp(Buffer.from(await full.arrayBuffer())).metadata();
   assert.equal(info.width, 1920);
   assert.equal(info.exif, undefined);
+  assert.equal((await open(token, image + "&download")).status, 404);
+  assert.equal(cutoff, "lte." + files.get(a).created_at);
   const next = new URL((await manageShare(a, "replaceShare")).url!).hash.slice(
     1,
   );
@@ -118,4 +121,26 @@ test("private album QR links scope the gallery and every image, and stop working
   assert.equal((await open(next)).status, 404);
   assert.equal((await open(next, image + "&thumb")).status, 404);
   assert.equal(files.size, 0);
+  const locked = await manageShare(a, "enableShare", {
+    expires: "never",
+    password: "a-long-test",
+    future: true,
+    downloads: true,
+  });
+  const code = new URL(locked.url!).hash.slice(1);
+  assert.equal((await open(code)).status, 401);
+  assert.equal(
+    (await open(code, image, { "x-album-password": "wrong-password" })).status,
+    401,
+  );
+  const result = await (
+    await open(code, "", { "x-album-password": "a-long-test" })
+  ).json();
+  assert.ok(result.session);
+  const proof = { "x-album-session": result.session };
+  assert.equal((await open(code, image + "&download", proof)).status, 200);
+  assert.equal(cutoff, "");
+  files.get(a).expires_at = "2001-01-01";
+  assert.equal((await open(code, image + "&thumb", proof)).status, 404);
+  assert.equal((await manageShare(a, "shareStatus")).url, null);
 });

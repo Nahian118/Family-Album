@@ -55,6 +55,11 @@ export default async function Login({
             <LockKeyhole size={14} />
             Invited family members only
           </small>
+          <nav className="flex justify-center gap-4 text-sm mt-5 text-[#8a432c]">
+            <a href="/about">About</a>
+            <a href="/privacy">Privacy policy</a>
+            <a href="/terms">Terms</a>
+          </nav>
           {error && Object.hasOwn(messages, error) && (
             <div role="alert">{messages[error]}</div>
           )}

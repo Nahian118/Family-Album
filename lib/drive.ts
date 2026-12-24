@@ -16,6 +16,8 @@ export type Drive = {
   folder: string;
   active: boolean;
   backed_up: string | null;
+  failed_at?: string | null;
+  attempted_at?: string | null;
 };
 export const scope = "https://www.googleapis.com/auth/drive.file";
 export const callback = () => process.env.APP_URL + "/api/drive/callback";
@@ -231,7 +233,37 @@ export class Files {
       body: "{}",
     });
   }
-  async upload(parent: string, name: string, type: string, bytes: Buffer) {
+  async snapshots(parent: string, drive: string) {
+    const query = new URLSearchParams({
+      q:
+        "'" +
+        safeId(parent) +
+        "' in parents and trashed=false and mimeType='application/json' and appProperties has { key='snapshot' and value='" +
+        safeId(drive) +
+        "' }",
+      fields: "nextPageToken,files(id,createdTime)",
+      pageSize: "100",
+    });
+    const rows: { id: string; createdTime: string }[] = [];
+    for (;;) {
+      const page = await (await this.request("files?" + query)).json();
+      rows.push(...page.files);
+      if (!page.nextPageToken) return rows;
+      query.set("pageToken", page.nextPageToken);
+    }
+  }
+  async upload(
+    parent: string,
+    name: string,
+    type: string,
+    bytes: Buffer,
+    snapshot?: string,
+  ) {
+    const metadata = {
+      name,
+      parents: [parent],
+      ...(snapshot ? { appProperties: { snapshot } } : {}),
+    };
     if (safeId(parent) === "root") throw Error("A photo folder is required");
     if (bytes.length > 5_000_000) {
       const session = await this.request(
@@ -243,7 +275,7 @@ export class Files {
             "X-Upload-Content-Type": type,
             "X-Upload-Content-Length": String(bytes.length),
           },
-          body: JSON.stringify({ name, parents: [parent] }),
+          body: JSON.stringify(metadata),
         },
         true,
       );
@@ -269,7 +301,7 @@ export class Files {
         "--" +
           boundary +
           "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
-          JSON.stringify({ name, parents: [parent] }) +
+          JSON.stringify(metadata) +
           "\r\n--" +
           boundary +
           "\r\nContent-Type: " +
@@ -345,17 +377,19 @@ export class Files {
 }
 export async function drainDrive(row: Drive, files: Files) {
   const db = service();
-  const { data } = await db
+  const { data, error } = await db
     .from("drive_trash")
     .select("file_id")
     .eq("drive_id", row.id)
     .limit(40);
+  if (error) throw error;
   for (const item of data || []) {
     await files.trash(item.file_id);
-    await db
+    const removed = await db
       .from("drive_trash")
       .delete()
       .eq("drive_id", row.id)
       .eq("file_id", item.file_id);
+    if (removed.error) throw removed.error;
   }
 }
