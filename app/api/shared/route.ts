@@ -1,3 +1,4 @@
+import { memoryDay } from "../../../lib/memory";
 import { budget } from "../../../lib/budget";
 import { authorizeLink, unlock, uuid } from "../../../lib/share";
 import { service } from "../../../lib/server";
@@ -46,7 +47,10 @@ export async function GET(req: Request) {
       if (!Number.isSafeInteger(offset) || offset < 0) return missing();
       let query = db
         .from("photos")
-        .select("id,caption,taken_at,created_at", { count: "exact" })
+        // Project only the public fields below, including on pre-004 databases.
+        .select("*", {
+          count: "exact",
+        })
         .eq("family_id", entry.family_id)
         .eq("album_id", album);
       if (!link.future) query = query.lte("created_at", link.created_at);
@@ -68,7 +72,8 @@ export async function GET(req: Request) {
           photos: photos.map((p) => ({
             id: p.id,
             caption: p.caption,
-            date: (p.taken_at || p.created_at).slice(0, 10),
+            date: memoryDay(p),
+            uploaded: !p.memory_date && !p.taken_at,
           })),
         },
         { headers },
@@ -113,7 +118,7 @@ export async function GET(req: Request) {
       if (error) throw error;
       if (ref)
         source = await (
-          await (await connectDrive(row)).read(ref.shared_copy)
+          await (await connectDrive(row, true)).read(ref.shared_copy)
         ).blob();
     }
     if (!source) source = (await storage.download(photo + "/full.jpg")).data;

@@ -1,11 +1,12 @@
 import { backup, list, manifest, migrateOne } from "../../lib/archive";
 import { driveRow, connectDrive, drainDrive } from "../../lib/drive";
 import { session, service } from "../../lib/server";
+import { validDay } from "../../lib/memory";
 import { access } from "../../lib/access";
 import { clean } from "../../lib/maintenance";
 import { budget } from "../../lib/budget";
 import { activeLink, manageShare, uuid } from "../../lib/share";
-import { processPhoto } from "../../lib/image";
+
 import { formats, inlineLimit, maxSize } from "../../lib/types";
 export const maxDuration = 60;
 const json = (value: unknown, status = 200) =>
@@ -28,19 +29,13 @@ export async function GET(req: Request) {
   }
 }
 async function read(req: Request) {
-  const db = await session(),
-    me = await access(db);
-  if (!me) return fail("Please sign in again.", 401);
+  const db = await session();
   const params = new URL(req.url).searchParams;
-  const { data: profile, error } = await db
-    .from("profiles")
-    .select("*")
-    .eq("id", me.id)
-    .maybeSingle();
-  if (error) return fail("Could not load your profile.", 500);
-  if (!profile) return json({ me, profile });
   const id = params.get("photo");
   if (id) {
+    if (!uuid.test(id)) return fail("Photo unavailable.", 404);
+    // The authenticated photos_read policy checks the verified Google
+    // identity and current membership in the photo's family in one query.
     const { data } = await db
       .from("photos")
       .select("id,family_id")
@@ -59,7 +54,20 @@ async function read(req: Request) {
         ),
       );
     const thumb = params.has("thumb");
-    if (!thumb) {
+    if (thumb) {
+      const { data: preview } = await service()
+        .storage.from(bucket)
+        .download(paths(data.id)[1]);
+      if (!preview) return fail("Photo unavailable.", 404);
+      return new Response(preview, {
+        headers: {
+          "Content-Type": "image/webp",
+          "Cache-Control": "private, no-store",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        },
+      });
+    }
+    {
       const row = await driveRow(data.family_id);
       if (row) {
         const { data: ref, error } = await service()
@@ -77,7 +85,7 @@ async function read(req: Request) {
               "owner"
           )
             return fail("Owner only", 403);
-          const files = await connectDrive(row);
+          const files = await connectDrive(row, true);
           const response = await files.read(
             original ? ref.original : ref.shared_copy,
           );
@@ -103,13 +111,13 @@ async function read(req: Request) {
     }
     const { data: signed } = await service()
       .storage.from(bucket)
-      .createSignedUrl(paths(data.id)[thumb ? 1 : 0], 60);
+      .createSignedUrl(paths(data.id)[0], 60);
     if (!signed) return fail("Photo unavailable.", 404);
     const file = await fetch(signed.signedUrl, { cache: "no-store" });
     if (!file.ok) return fail("Photo unavailable.", 404);
     return new Response(file.body, {
       headers: {
-        "Content-Type": thumb ? "image/webp" : "image/jpeg",
+        "Content-Type": "image/jpeg",
         "Cache-Control": "private, no-store",
         "Cross-Origin-Resource-Policy": "same-origin",
         ...(params.has("download")
@@ -122,30 +130,6 @@ async function read(req: Request) {
     });
   }
 
-  const { data: spaces, error: spaceError } = await db.rpc("my_spaces");
-  if (spaceError) throw spaceError;
-  const current =
-    spaces.find((s: any) => !s.expires_at && s.id === params.get("family")) ||
-    spaces.find((s: any) => !s.expires_at);
-  if (!current)
-    return json({ me, profile, spaces, albums: [], photos: [], invites: [] });
-  const space = current.id;
-  me.admin = current.role !== "member";
-  const row = await driveRow(space);
-  const pending = me.admin ? await driveRow(space, false) : null;
-  const owner = current.role === "owner";
-  if (params.has("manifest")) {
-    if (!owner || !row || params.get("family") !== space)
-      return fail("Owner only", 403);
-    return json(await manifest(row));
-  }
-  if (params.has("quota")) {
-    if (!owner || !row || params.get("family") !== space)
-      return fail("Owner only", 403);
-    const files = await connectDrive(row);
-    await files.check(row.root);
-    return json((await files.about()).storageQuota);
-  }
   const offset = Number(params.get("offset") || 0),
     album = params.get("album");
   if (
@@ -154,41 +138,82 @@ async function read(req: Request) {
     (album && !uuid.test(album))
   )
     return fail("Invalid page");
-  let feed = db
-    .from("photos")
-    .select("*,profiles(*)", { count: "exact" })
-    .eq("family_id", space);
-  if (album) feed = feed.eq("album_id", album);
-  const page = feed
-    .order("created_at", { ascending: false })
-    .order("id")
-    .range(offset, offset + 29);
+  function feed(space: string) {
+    let query = db
+      .from("photos")
+      .select("*,profiles(*)", { count: "exact" })
+      .eq("family_id", space);
+    if (album) query = query.eq("album_id", album);
+    return query
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(offset, offset + 29);
+  }
   if (params.has("page")) {
-    if (params.get("family") !== space) return fail("Family unavailable.", 403);
-    const { data, error, count } = await page;
+    const space = params.get("family") || "";
+    if (!uuid.test(space)) return fail("Family unavailable.", 403);
+    const [role, { data, error, count }] = await Promise.all([
+      db.rpc("space_role", { space }),
+      feed(space),
+    ]);
+    if (!role.data) return fail("Family unavailable.", 403);
     if (error) throw error;
     return json({ photos: data, total: count });
   }
-  const [albums, result, invites] = await Promise.all([
-    list(
-      db
-        .from("albums")
-        .select("*")
-        .eq("family_id", space)
-        .order("created_at", { ascending: false })
-        .order("id"),
-    ),
-    page,
-    me.admin
-      ? list(
-          db
-            .from("family_whitelist")
-            .select("email,role,expires_at")
-            .eq("family_id", space)
-            .order("email"),
-        )
-      : [],
-  ]);
+  const me = await access(db);
+  if (!me) return fail("Please sign in again.", 401);
+  const [{ data: profile, error }, { data: spaces, error: spaceError }] =
+    await Promise.all([
+      db.from("profiles").select("*").eq("id", me.id).maybeSingle(),
+      db.rpc("my_spaces"),
+    ]);
+  if (error) return fail("Could not load your profile.", 500);
+  if (!profile) return json({ me, profile });
+  if (spaceError) throw spaceError;
+  const current =
+    spaces.find((s: any) => !s.expires_at && s.id === params.get("family")) ||
+    spaces.find((s: any) => !s.expires_at);
+  if (!current)
+    return json({ me, profile, spaces, albums: [], photos: [], invites: [] });
+  const space = current.id;
+  me.admin = current.role !== "member";
+  const owner = current.role === "owner";
+  if (params.has("manifest") || params.has("quota")) {
+    if (!owner || params.get("family") !== space)
+      return fail("Owner only", 403);
+    const row = await driveRow(space);
+    if (!row) return fail("Drive unavailable.", 404);
+    if (params.has("manifest")) return json(await manifest(row));
+    const files = await connectDrive(row);
+    const [, about] = await Promise.all([files.check(row.root), files.about()]);
+    return json(about.storageQuota);
+  }
+  const page = feed(space);
+  const [dateColumn, row, pending, albums, result, invites] = await Promise.all(
+    [
+      db.from("photos").select("memory_date").limit(0),
+      driveRow(space),
+      me.admin ? driveRow(space, false) : null,
+      list(
+        db
+          .from("albums")
+          .select("*")
+          .eq("family_id", space)
+          .order("created_at", { ascending: false })
+          .order("id"),
+      ),
+      page,
+      me.admin
+        ? list(
+            db
+              .from("family_whitelist")
+              .select("email,role,expires_at")
+              .eq("family_id", space)
+              .order("email"),
+          )
+        : [],
+    ],
+  );
   if (result.error) throw result.error;
   const photos = result.data,
     total = result.count;
@@ -229,6 +254,7 @@ async function read(req: Request) {
     photos,
     invites,
     total,
+    memoryDates: !dateColumn.error,
     links,
   });
 }
@@ -257,6 +283,13 @@ async function write(req: Request) {
   if (action === "logout") {
     await db.auth.signOut({ scope: "local" });
     return json(true);
+  }
+  const written = field("memory_date");
+  if (["caption", "upload", "stage"].includes(action)) {
+    if (!field("caption") || field("caption").length > 500)
+      return fail("Write a memory of 1 to 500 characters for each photo.");
+    if (written && !validDay(written))
+      return fail("Choose a valid memory date.");
   }
   const limited = () => fail("Too many requests. Please try again later.", 429);
   if (
@@ -388,7 +421,10 @@ async function write(req: Request) {
     return done(
       db
         .from("photos")
-        .update({ caption: field("caption") })
+        .update({
+          caption: field("caption"),
+          ...(form.has("memory_date") ? { memory_date: written || null } : {}),
+        })
         .eq("family_id", space)
         .eq("id", id),
     );
@@ -474,7 +510,6 @@ async function write(req: Request) {
     return response;
   }
   if (action === "upload" || action === "stage") {
-    if (field("caption").length > 500) return fail("Caption too long.");
     const { data: album } = await db
       .from("albums")
       .select("id,title")
@@ -522,6 +557,7 @@ async function write(req: Request) {
 
     if (!row?.secret) return fail("Connect Google Drive first.");
     const bytes = Buffer.from(await file.arrayBuffer());
+    const { processPhoto } = await import("../../lib/image");
     const photo = await processPhoto(bytes, file.type).catch(() => null);
     if (!photo)
       return fail(
@@ -534,7 +570,7 @@ async function write(req: Request) {
       row,
       album,
       key,
-      photo.taken_at || new Date().toISOString(),
+      written || photo.taken_at || new Date().toISOString(),
       bytes,
       file.type,
       photo.full,
@@ -543,18 +579,22 @@ async function write(req: Request) {
       contentType: "image/webp",
     });
     if (!b.error && (await db.rpc("space_role", { space })).data) {
-      const { error } = await admin.rpc("publish_memory", {
-        space,
-        drive: row.id,
-        photo: key,
-        album: album.id,
-        person: me.id,
-        description: field("caption"),
-        taken: photo.taken_at,
-        original_id: pair.original,
-        copy_id: pair.shared_copy,
-        kind: file.type,
-      });
+      const { error } = await admin.rpc(
+        written ? "publish_dated_memory" : "publish_memory",
+        {
+          ...(written ? { written_date: written } : {}),
+          space,
+          drive: row.id,
+          photo: key,
+          album: album.id,
+          person: me.id,
+          description: field("caption"),
+          taken: photo.taken_at,
+          original_id: pair.original,
+          copy_id: pair.shared_copy,
+          kind: file.type,
+        },
+      );
       if (!error) return json(true);
     }
     await storage.remove([thumb]);

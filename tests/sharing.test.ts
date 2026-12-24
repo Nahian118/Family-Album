@@ -97,7 +97,9 @@ test("private album QR links scope the gallery and every image, and stop working
     title: "Reunion",
     total: 1,
     downloads: false,
-    photos: [{ id: photo, caption: "Garden", date: "2026-10-01" }],
+    photos: [
+      { id: photo, caption: "Garden", date: "2026-10-01", uploaded: true },
+    ],
   });
   assert.equal(cutoff, "lte." + files.get(a).created_at);
   const image = "?photo=" + photo;

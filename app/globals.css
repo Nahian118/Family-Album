@@ -246,9 +246,56 @@ nav button {
   font-size: 19px;
   font-style: italic;
 }
+.print p,
+.memory-story {
+  margin: 9px 8px 0;
+  font:
+    16px/1.5 "Lora Variable",
+    Georgia,
+    serif;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .print p {
-  margin-top: 6px;
-  font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.print span {
+  color: var(--clay);
+  font-size: 16px;
+}
+.memory-story {
+  margin: 12px 0 18px;
+}
+.memory-fields {
+  background: #faf8f5;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.memory-fields label {
+  font-weight: 500;
+}
+.memory-fields textarea {
+  resize: vertical;
+  min-height: 86px;
+}
+.memory-fields input,
+.memory-fields textarea {
+  min-width: 0;
+  background: white;
+}
+.viewer canvas {
+  pointer-events: none;
+}
+.viewer .exit {
+  z-index: 1;
 }
 body:has(dialog[open]) {
   overflow: hidden;

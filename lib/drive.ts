@@ -70,13 +70,28 @@ export async function driveRow(space: string, active = true) {
   if (error) throw Error("Drive unavailable");
   return data as Drive | null;
 }
-export async function connectDrive(row: Drive | null) {
+// Reuse a short-lived server credential only for reads on the same active
+// connection. Every request still checks the current row and photo access.
+const readers = new Map<string, { expires: number; client: Promise<Files> }>();
+export async function connectDrive(row: Drive | null, reuse = false) {
   if (!row?.secret) throw Error("Connect Drive first");
-  const { access_token } = await tokens({
+  const connection = row.id + ":" + row.secret;
+  const now = Date.now();
+  if (reuse) {
+    for (const [id, entry] of readers)
+      if (entry.expires <= now) readers.delete(id);
+    const hit = readers.get(connection);
+    if (hit) return hit.client;
+  }
+  const client = tokens({
     grant_type: "refresh_token",
     refresh_token: unseal(row.secret, row.id),
-  });
-  return new Files(access_token);
+  }).then(({ access_token }) => new Files(access_token));
+  if (reuse && readers.size < 32) {
+    readers.set(connection, { expires: now + 60000, client });
+    client.catch(() => readers.delete(connection));
+  }
+  return client;
 }
 const base = "https://www.googleapis.com/drive/v3/";
 const uploadBase = "https://www.googleapis.com/upload/drive/v3/files";

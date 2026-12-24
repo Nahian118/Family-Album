@@ -23,6 +23,8 @@ import {
   maxSize,
 } from "../lib/types";
 import { zipParts, pictures } from "../lib/export";
+import { MemoryFields, type Draft } from "./MemoryFields";
+import { dayLabel, memoryDay } from "../lib/memory";
 import Storage from "./Storage";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
@@ -36,10 +38,10 @@ function date(s: string) {
 function url(p: Photo) {
   return "/api?photo=" + p.id;
 }
-async function api(path = "", body?: FormData) {
+async function api(path = "", body?: FormData, signal?: AbortSignal) {
   const res = await fetch(
     "/api" + path,
-    body ? { method: "POST", body } : { cache: "no-store" },
+    body ? { method: "POST", body } : { cache: "no-store", signal },
   );
   if (res.status === 401) location.replace("/login");
   const value = await res.json().catch(() => {
@@ -82,15 +84,65 @@ function Modal({
     </dialog>
   );
 }
+function MemoryImage({ photo }: { photo: Photo }) {
+  const [state, setState] = useState("loading");
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const image = document.getElementById(
+      "thumb-" + photo.id,
+    ) as HTMLImageElement | null;
+    const el = canvas.current;
+    if (!image || !el) return;
+    const draw = () => {
+      if (image.naturalWidth) {
+        el.width = image.naturalWidth;
+        el.height = image.naturalHeight;
+        el.getContext("2d")?.drawImage(image, 0, 0);
+      }
+    };
+    draw();
+    image.addEventListener("load", draw);
+    return () => image.removeEventListener("load", draw);
+  }, [photo.id]);
+  return (
+    <>
+      {state !== "ready" && (
+        <>
+          <canvas
+            aria-hidden
+            ref={canvas}
+            className="absolute inset-0 w-full h-full object-contain"
+          />
+          <span
+            role="status"
+            className="absolute top-3 text-white bg-black/60 rounded px-2 py-1"
+          >
+            {state === "error"
+              ? "Full photo unavailable"
+              : "Loading full photo…"}
+          </span>
+        </>
+      )}
+      <img
+        src={url(photo)}
+        alt={photo.caption || "Family photo"}
+        className={state === "ready" ? "" : "invisible"}
+        onLoad={() => setState("ready")}
+        onError={() => setState("error")}
+      />
+    </>
+  );
+}
 export default function Album() {
   const [data, set] = useState<Family>(),
     [album, select] = useState(""),
     [panel, show] = useState(""),
     [focus, view] = useState("");
+  const [noteVersion, refreshNotes] = useState(0);
   const [notes, comment] = useState<Note[]>([]),
     [error, warn] = useState(""),
     [busy, work] = useState(""),
-    [files, choose] = useState<File[]>([]);
+    [files, choose] = useState<Draft[]>([]);
   const current = data?.albums?.find((a) => a.id === album);
   const photos = (data?.photos || []).filter(
     (p) => !current || p.album_id === album,
@@ -108,14 +160,38 @@ export default function Album() {
   const family = data?.current?.id || "";
   const [shared, setShared] = useState(false);
   const [resume, nextPart] = useState<(() => Promise<void>) | null>(null);
-  function browse(id: string) {
+  const [navigating, loadingAlbum] = useState(false);
+  const navigation = useRef<AbortController | null>(null);
+  const loadedAlbum = useRef("");
+  async function browse(id: string) {
     if (busy) return;
-    run(async () => {
-      await refresh(family, id);
-      select(id);
-      notice("");
-      nextPart(null);
-    });
+    navigation.current?.abort();
+    const controller = new AbortController();
+    navigation.current = controller;
+    if (!navigating) loadedAlbum.current = album;
+    select(id);
+    loadingAlbum(true);
+    warn("");
+    notice("");
+    nextPart(null);
+    try {
+      const result = await api(
+        "?family=" + family + "&album=" + id + "&page",
+        undefined,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      set((prev) =>
+        prev ? { ...prev, photos: result.photos, total: result.total } : prev,
+      );
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        select(loadedAlbum.current);
+        warn((e as Error).message);
+      }
+    } finally {
+      if (!controller.signal.aborted) loadingAlbum(false);
+    }
   }
   const page = (offset: number) =>
     api("?family=" + family + "&album=" + album + "&page&offset=" + offset);
@@ -306,15 +382,23 @@ export default function Album() {
   }, []);
   useEffect(() => {
     if (!focus) return;
+    const controller = new AbortController();
     let active = true;
     comment([]);
-    api("?photo=" + focus + "&comments")
+    api("?photo=" + focus + "&comments", undefined, controller.signal)
       .then((v) => {
         if (active) comment(v);
       })
       .catch((e) => {
         if (active) warn(e.message);
       });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [focus, noteVersion]);
+  useEffect(() => {
+    if (!focus) return;
     function key(e: KeyboardEvent) {
       if ((e.target as HTMLElement).matches("input,textarea") || busy) return;
       if (e.key === "ArrowRight") step(1);
@@ -322,12 +406,16 @@ export default function Album() {
     }
     window.addEventListener("keydown", key);
     return () => {
-      active = false;
       window.removeEventListener("keydown", key);
     };
   }, [focus, busy]);
   function open(name = "") {
     if (busy) return;
+    if (navigating) {
+      navigation.current?.abort();
+      select(loadedAlbum.current);
+      loadingAlbum(false);
+    }
     view("");
     nextPart(null);
     show(name);
@@ -363,6 +451,12 @@ export default function Album() {
         if (action === "upload") {
           if (!files.length) throw Error("Choose photos first.");
           const albumId = String(form.get("album"));
+          if (
+            files.some(
+              (draft) => !String(form.get("caption-" + draft.key) || "").trim(),
+            )
+          )
+            throw Error("Write a memory for every photo before uploading.");
           const audience = await post("audience", albumId);
           if (
             audience.shared &&
@@ -372,12 +466,20 @@ export default function Album() {
             )
           )
             return;
-          const failures: File[] = [];
+          const failures: Draft[] = [];
           let message = "";
-          for (const [i, f] of files.entries()) {
+          for (const [i, draft] of files.entries()) {
+            const f = draft.file;
             work("Uploading " + (i + 1) + " of " + files.length);
             const payload = new FormData();
-            payload.set("caption", String(form.get("caption") ?? ""));
+            payload.set(
+              "caption",
+              String(form.get("caption-" + draft.key)).trim(),
+            );
+            payload.set(
+              "memory_date",
+              String(form.get("date-" + draft.key) || ""),
+            );
             try {
               if (f.size > inlineLimit) {
                 payload.set("type", f.type);
@@ -399,7 +501,7 @@ export default function Album() {
               } else payload.set("file", f);
               await post(action, albumId, payload);
             } catch (e) {
-              failures.push(f);
+              failures.push(draft);
               message = (e as Error).message;
             }
           }
@@ -414,13 +516,20 @@ export default function Album() {
           return;
         } else await post(action, id, form);
         if (action === "caption") {
+          el.closest("details")?.removeAttribute("open");
+          notice("Memory saved.");
           set((prev) =>
             prev
               ? {
                   ...prev,
                   photos: prev.photos.map((p) =>
                     p.id === id
-                      ? { ...p, caption: String(form.get("caption")).trim() }
+                      ? {
+                          ...p,
+                          caption: String(form.get("caption")).trim(),
+                          memory_date:
+                            String(form.get("memory_date") || "") || null,
+                        }
                       : p,
                   ),
                 }
@@ -429,6 +538,7 @@ export default function Album() {
           return;
         }
         if (action === "comment") {
+          refreshNotes((v) => v + 1);
           el.reset();
           return;
         }
@@ -460,7 +570,11 @@ export default function Album() {
       return;
     }
     warn("");
-    choose([...files, ...selected]);
+    if (!busy)
+      choose((prev) => [
+        ...prev,
+        ...selected.map((file) => ({ file, key: crypto.randomUUID() })),
+      ]);
   }
   const status = (
     <>
@@ -713,7 +827,12 @@ export default function Album() {
           <div className="mr-auto">
             <h1>{current?.title || "All Memories"}</h1>
             <p>
-              {total} {total === 1 ? "photo" : "photos"} · Latest uploads first
+              {navigating
+                ? "Loading photos…"
+                : total +
+                  " " +
+                  (total === 1 ? "photo" : "photos") +
+                  " · Latest uploads first"}
             </p>
             {current && shared && (
               <p className="text-[#91452c] mt-2">
@@ -728,7 +847,7 @@ export default function Album() {
               Share album
             </button>
           )}
-          {current && !!photos.length && (
+          {current && !navigating && !!photos.length && (
             <button
               className="outline"
               disabled={!!busy}
@@ -755,7 +874,19 @@ export default function Album() {
           )}
         </div>
         {!panel && !photo && status}
-        {!photos.length ? (
+        {navigating ? (
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+            aria-busy="true"
+          >
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="aspect-square motion-safe:animate-pulse bg-[#ede7de] rounded"
+              />
+            ))}
+          </div>
+        ) : !photos.length ? (
           <div className="empty">
             <BookOpen size={42} />
             <h2>Your first memory goes here</h2>
@@ -763,27 +894,37 @@ export default function Album() {
           </div>
         ) : (
           <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-6">
-            {photos.map((p) => (
+            {photos.map((p, i) => (
               <button
                 key={p.id}
                 className="print"
                 onClick={() => {
                   warn("");
+                  notice("");
                   view(p.id);
                 }}
               >
                 <img
-                  loading="lazy"
+                  id={"thumb-" + p.id}
+                  loading={i < 4 ? "eager" : "lazy"}
+                  decoding="async"
                   src={url(p) + "&thumb"}
                   alt={p.caption || "Family photo"}
                 />
-                <span>{date(p.taken_at || p.created_at)}</span>
-                {p.caption && <p>{p.caption}</p>}
+                <span>
+                  {dayLabel(memoryDay(p), !p.memory_date && !p.taken_at)}
+                </span>
+                <p>
+                  {p.caption ||
+                    (admin || p.uploader_id === data.me.id
+                      ? "Write a memory"
+                      : "No memory written yet")}
+                </p>
               </button>
             ))}
           </div>
         )}
-        {photos.length < total && (
+        {!navigating && photos.length < total && (
           <button disabled={!!busy} className="outline" onClick={() => more()}>
             Load more photos ({photos.length} of {total})
           </button>
@@ -941,21 +1082,23 @@ export default function Album() {
                       }}
                     />
                   </label>
-                  {files.map((f, i) => (
-                    <button
-                      type="button"
-                      key={i}
-                      disabled={!!busy}
-                      onClick={() => choose(files.filter((_, n) => n !== i))}
-                    >
-                      <X size={15} />
-                      {f.name}
-                    </button>
+                  {files.length > 0 && (
+                    <p>
+                      Write a caption for each photo.{" "}
+                      {data.memoryDates === false
+                        ? "We’ll use the camera date when available and label the upload date otherwise."
+                        : "Leave the date blank to use the camera date, or the upload date if it’s missing."}
+                    </p>
+                  )}
+                  {files.map((draft) => (
+                    <MemoryFields
+                      key={draft.key}
+                      draft={draft}
+                      dates={data.memoryDates !== false}
+                      busy={!!busy}
+                      remove={() => choose(files.filter((d) => d !== draft))}
+                    />
                   ))}
-                  <label>
-                    Caption for these photos (optional)
-                    <input name="caption" maxLength={500} />
-                  </label>
                   <p>
                     Original files, including possible GPS location, go to the
                     family owner’s Drive. Relatives see copies with metadata
@@ -982,7 +1125,7 @@ export default function Album() {
               <ArrowLeft />
               Back
             </button>
-            <img src={url(photo)} alt={photo.caption || "Family photo"} />
+            <MemoryImage key={photo.id} photo={photo} />
             {photos.length > 1 && (
               <>
                 <button
@@ -1009,24 +1152,58 @@ export default function Album() {
             <h2>{data.albums.find((a) => a.id === photo.album_id)?.title}</h2>
             <strong>{photo.profiles.display_name}</strong> ·{" "}
             {photo.profiles.relationship}
-            <p>Uploaded {date(photo.created_at)}</p>
-            {photo.taken_at && <p>Taken {date(photo.taken_at)}</p>}
+            {(photo.memory_date || photo.taken_at) && (
+              <p>Uploaded {date(photo.created_at)}</p>
+            )}
+            <h3 className="mt-4">
+              {dayLabel(
+                memoryDay(photo),
+                !photo.memory_date && !photo.taken_at,
+              )}
+            </h3>
+            <p className="memory-story">
+              {photo.caption || "No memory written yet"}
+            </p>
             {canEdit ? (
               <details>
-                <summary>{photo.caption || "Add caption"} · Edit</summary>
+                <summary>
+                  {photo.caption ? "Edit memory" : "Write a memory"}
+                </summary>
                 <form onSubmit={submit("caption", photo.id)}>
                   <textarea
                     aria-label="Caption"
+                    required
+                    placeholder="Write a memory…"
                     name="caption"
                     defaultValue={photo.caption}
                     maxLength={500}
                   />
-                  <button className="outline">Save caption</button>
+                  {data.memoryDates !== false && (
+                    <>
+                      <label>
+                        Memory date
+                        <input
+                          type="date"
+                          name="memory_date"
+                          max="9999-12-31"
+                          defaultValue={photo.memory_date || ""}
+                        />
+                      </label>
+                      <small>
+                        Leave blank to use{" "}
+                        {photo.taken_at
+                          ? "the camera date (" + dayLabel(photo.taken_at) + ")"
+                          : "the upload date"}
+                        .
+                      </small>
+                    </>
+                  )}
+                  <button className="outline" disabled={!!busy}>
+                    Save memory
+                  </button>
                 </form>
               </details>
-            ) : (
-              <p>{photo.caption}</p>
-            )}
+            ) : null}
             <div className="flex flex-wrap gap-2 py-4">
               <a className="outline" download href={url(photo) + "&download"}>
                 <Download size={17} />

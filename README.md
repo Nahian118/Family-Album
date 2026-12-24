@@ -20,7 +20,7 @@ Open [localhost](http://localhost:3000). With empty credentials, the login page 
 
 ## Create the family space
 
-1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql), [002](supabase/migrations/002_spaces.sql) and [003](supabase/migrations/003_safety.sql) once each, in order, as project owner. For an existing installation, back up first and apply only missing migrations. Migration 002 promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
+1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql), [002](supabase/migrations/002_spaces.sql), [003](supabase/migrations/003_safety.sql) and [004](supabase/migrations/004_memories.sql) once each, in order, as project owner. For an existing installation, back up first and apply only missing migrations. Migration 002 promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
 2. Replace the example email below with the first owner's lowercase Google email and run the statement in SQL Editor. Skip this if the original family already has an owner.
 
 ```sql
@@ -70,6 +70,8 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 - Storage manager secrets are encrypted server-side. Disconnect removes the saved credential and keeps the files, thumbnails and database records. Reconnect using the original Drive account. To revoke Google's grant, manage connected apps in that Google account. This can interrupt other spaces connected through the same client.
 
 ## Show one album to guests
+
+Each upload needs its own caption. A written memory date takes priority over the camera timestamp, which stays in the database. When both are missing the card labels the upload date. Open a photo to edit its story or clear the date override. Only the uploader and family admins or owners can edit. Older photos without a story remain available.
 
 Albums start private. Open a specific album as an owner or admin, choose **Share album → Enable anyone with the link**, then copy the URL or show the QR code. Preview opens the same guest view. The All Memories feed stays private. Guests can play a slideshow, use the arrow keys, or swipe on a phone.
 

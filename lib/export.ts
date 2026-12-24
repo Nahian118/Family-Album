@@ -1,3 +1,4 @@
+import { memoryDay } from "./memory";
 import type { Photo } from "./types";
 type ArchiveItem = { name: string; blob: Blob };
 export async function* zipParts(
@@ -56,7 +57,7 @@ export async function* pictures(
         p.id +
         "." +
         (refs.get(p.id) || "jpg")
-      : (p.taken_at || p.created_at).slice(0, 10) + "-" + p.id + ".jpg";
+      : memoryDay(p) + "-" + p.id + ".jpg";
     yield { name, blob: await response.blob() };
   }
 }

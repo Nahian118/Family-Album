@@ -9,6 +9,7 @@ export type Photo = {
   uploader_id: string;
   caption: string;
   taken_at: string | null;
+  memory_date?: string | null;
   created_at: string;
   profiles: Person;
 };
@@ -22,6 +23,7 @@ export type Family = {
   spaces: Space[];
   total?: number;
   links?: string[];
+  memoryDates?: boolean;
   current?: Space;
   drive?: {
     connected: boolean;

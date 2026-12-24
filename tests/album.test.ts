@@ -98,6 +98,8 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
         ).rows[0].ok,
         expected,
       );
+    await db.exec("reset role");
+    await db.exec(readFileSync("supabase/migrations/004_memories.sql", "utf8"));
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
     const second = (
@@ -122,7 +124,27 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       insert into drives(id,family_id,manager,account,root,folder,secret,active) values
       ('${uid(4)}','${second}','1@test.com','old','root','test','token',true),
       ('${uid(5)}','${second}','2@test.com','new','folder','test','other',false);
-      select publish_memory('${second}','${uid(4)}','${uid(6)}',(select id from albums where family_id='${second}'),'${uid(1)}','photo',null,'a','b','image/jpeg')`);
+      set role service_role;
+      select publish_dated_memory('${second}','${uid(4)}','${uid(6)}',(select id from albums where family_id='${second}'),'${uid(1)}','photo','2024-12-23 11:12:13','a','b','image/jpeg','1985-01-14');reset role`);
+    await as(1);
+    assert.equal(
+      (
+        await db.query<{ d: string }>(
+          "select memory_date::text as d from photos",
+        )
+      ).rows[0].d,
+      "1985-01-14",
+    );
+    await assert.rejects(db.exec("update photos set caption='   '"));
+    await db.exec(
+      "update photos set caption='Family lunch',memory_date='1984-02-29'",
+    );
+    assert.equal(
+      (await db.query<{ t: string }>("select taken_at::text as t from photos"))
+        .rows[0].t,
+      "2024-12-23 11:12:13",
+    );
+    await db.exec("reset role");
     await assert.rejects(
       db.exec(`select finish_transfer('${second}','${uid(5)}','2@test.com')`),
     );

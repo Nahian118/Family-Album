@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { access, configured, connect } from "./lib/access";
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
+  // GET /api uses the cookie-bound Supabase client in its handler. Photo
+  // lookups are authorized by RLS before any private storage access.
+  if (path === "/api" && req.method === "GET" && configured)
+    return NextResponse.next();
   if (
     [
       "/login",

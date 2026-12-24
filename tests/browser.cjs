@@ -94,7 +94,8 @@ async function check() {
         body: fs.readFileSync(".next/server/app/index.html"),
       }),
     );
-    const transfers = [];
+    const transfers = [],
+      memories = [];
     const link = origin + "/shared#" + "a".repeat(36) + "." + "b".repeat(64);
     let shared = false;
     await page.route(origin + "/temporary", (route) => {
@@ -148,6 +149,15 @@ async function check() {
         if (["shareStatus", "enableShare", "revokeShare"].includes(action)) {
           if (action !== "shareStatus") shared = action === "enableShare";
           return route.fulfill({ json: { url: shared ? link : null } });
+        }
+        if (action === "caption") return route.fulfill({ json: true });
+        if (action === "upload") {
+          const text = body.toString("latin1");
+          memories.push(
+            ["caption", "memory_date"].map(
+              (k) => text.split('name="' + k + '"\r\n\r\n')[1].split("\r\n")[0],
+            ),
+          );
         }
         if (action !== "profile") transfers.push([action, body.length]);
         if (action === "stage")
@@ -218,6 +228,14 @@ async function check() {
     await page.locator(".print").first().click();
     await page.getByLabel("Next photo").click();
     await page.getByText("2 / 2").waitFor();
+    await page.getByText("Edit memory").click();
+    await page
+      .getByLabel("Caption", { exact: true })
+      .fill("First Eid together");
+    await page.getByLabel("Memory date").fill("1998-01-30");
+    await page.getByText("Save memory").click();
+    await page.locator("dialog").getByText("30 January 1998").waitFor();
+    await page.locator(".print").getByText("First Eid together").waitFor();
     await page.locator("dialog").getByText("Add Photos").click();
     await page.locator("[type=file]").setInputFiles([
       {
@@ -232,11 +250,20 @@ async function check() {
       },
     ]);
     await page.getByText("Upload 2 photos").click();
+    assert.equal(transfers.length, 0);
+    await page.getByLabel("Write a memory").nth(0).fill("At the lake");
+    await page.getByLabel("Memory date").nth(0).fill("1995-05-12");
+    await page.getByLabel("Write a memory").nth(1).fill("Dinner with cousins");
+    await page.getByText("Upload 2 photos").click();
     await page.locator("dialog").waitFor({ state: "hidden" });
     assert.deepEqual(
       transfers.map(([action]) => action),
       ["stage", "PUT", "upload", "upload"],
     );
+    assert.deepEqual(memories, [
+      ["At the lake", "1995-05-12"],
+      ["Dinner with cousins", ""],
+    ]);
     assert.equal(transfers[1][1], 5000000);
     assert.ok(
       transfers.every(([action, size]) => action === "PUT" || size < 4500000),
@@ -284,6 +311,18 @@ async function check() {
       fs.readFileSync(await fullAlbum.path()),
     );
     assert.equal(Object.keys(exported.files).length, 33);
+    data.memoryDates = false;
+    await page.goto(origin + "/");
+    await page.getByRole("button", { name: "Add Photos" }).first().click();
+    await page
+      .locator("[type=file]")
+      .setInputFiles({
+        name: "legacy.webp",
+        mimeType: "image/webp",
+        buffer: fs.readFileSync("public/cover.webp"),
+      });
+    await page.getByLabel("Write a memory").waitFor();
+    assert.equal(await page.getByLabel("Memory date").count(), 0);
     assert.deepEqual(errors, []);
     console.log(
       "Fixture onboarding, gallery, viewer, file selection and ZIP passed",

@@ -10,7 +10,13 @@ import {
   Minimize,
 } from "lucide-react";
 import Emblem from "../Emblem";
-type Picture = { id: string; caption: string; date: string };
+import { dayLabel } from "../../lib/memory";
+type Picture = {
+  id: string;
+  caption: string;
+  date: string;
+  uploaded?: boolean;
+};
 type Album = {
   title: string;
   photos: Picture[];
@@ -18,13 +24,6 @@ type Album = {
   downloads?: boolean;
   session?: string;
 };
-function date(value: string) {
-  return new Date(value + "T12:00:00").toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
 function request(
   token: string,
   signal: AbortSignal,
@@ -375,8 +374,8 @@ export default function SharedAlbum() {
         {photos.map((p, i) => (
           <button key={p.id} className="print" onClick={() => select(i)}>
             <PictureView photo={p} token={token} />
-            <span>{date(p.date)}</span>
-            {p.caption && <p>{p.caption}</p>}
+            <span>{dayLabel(p.date, p.uploaded)}</span>
+            <p>{p.caption || "No memory written yet"}</p>
           </button>
         ))}
       </div>
@@ -456,8 +455,10 @@ export default function SharedAlbum() {
           </div>
           <div className="text-center py-4 px-6 max-h-[22dvh] overflow-auto">
             {error && <p role="alert">{error}</p>}
-            <div className="text-lg">{photo.caption}</div>
-            <time>{date(photo.date)}</time>
+            <div className="text-lg whitespace-pre-wrap">
+              {photo.caption || "No memory written yet"}
+            </div>
+            <time>{dayLabel(photo.date, photo.uploaded)}</time>
           </div>
         </dialog>
       )}
