@@ -6,12 +6,10 @@ export function MemoryFields({
   draft,
   remove,
   busy,
-  dates,
 }: {
   draft: Draft;
   remove: () => void;
   busy: boolean;
-  dates: boolean;
 }) {
   const { file, key } = draft;
   const [preview, setPreview] = useState("");
@@ -53,12 +51,10 @@ export function MemoryFields({
           maxLength={500}
         />
       </label>
-      {dates && (
-        <label>
-          Memory date <small>· optional</small>
-          <input type="date" name={"date-" + key} max="9999-12-31" />
-        </label>
-      )}
+      <label>
+        Memory date <small>· optional</small>
+        <input type="date" name={"date-" + key} max="9999-12-31" />
+      </label>
     </fieldset>
   );
 }

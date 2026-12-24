@@ -32,13 +32,7 @@ export async function GET(req: Request) {
     );
     if (!proof) return new Response(null, { status: 401, headers });
     const db = service();
-    const { data: entry, error } = await db
-      .from("albums")
-      .select("id,title,family_id")
-      .eq("id", album)
-      .maybeSingle();
-    if (error) throw error;
-    if (!entry) return missing();
+    const entry = link.albums;
     const params = new URL(req.url).searchParams;
     const photo = params.get("photo");
     if (photo === null) {
@@ -46,8 +40,7 @@ export async function GET(req: Request) {
       if (!Number.isSafeInteger(offset) || offset < 0) return missing();
       let query = db
         .from("photos")
-        // Project only the public fields below, including on pre-004 databases.
-        .select("*", {
+        .select("id,caption,memory_date,taken_at,created_at", {
           count: "exact",
         })
         .eq("family_id", entry.family_id)

@@ -358,16 +358,6 @@ async function check() {
       fs.readFileSync(await fullAlbum.path()),
     );
     assert.equal(Object.keys(exported.files).length, 33);
-    data.memoryDates = false;
-    await page.goto(origin + "/");
-    await page.getByRole("button", { name: "Add Photos" }).first().click();
-    await page.locator("[type=file]").setInputFiles({
-      name: "legacy.webp",
-      mimeType: "image/webp",
-      buffer: fs.readFileSync("public/cover.webp"),
-    });
-    await page.getByLabel("Write a memory").waitFor();
-    assert.equal(await page.getByLabel("Memory date").count(), 0);
     assert.deepEqual(errors, []);
     await require("./layout.cjs")(browser, origin);
     await require("./contributors.cjs")(browser, origin);

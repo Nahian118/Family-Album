@@ -43,11 +43,19 @@ test("private album QR links scope the gallery and every image, and stop working
         }
         const id = params.get("album_id")?.slice(3);
         if (req.method === "DELETE") files.delete(id!);
-        return Response.json(files.has(id!) ? [files.get(id!)] : []);
-      }
-      if (path.endsWith("/albums")) {
-        assert.equal(params.get("id"), "eq." + a);
-        return Response.json([{ id: a, title: "Reunion", family_id: family }]);
+        const row = files.get(id!);
+        return Response.json(
+          row
+            ? [
+                {
+                  ...row,
+                  ...(params.get("select")?.includes("albums!")
+                    ? { albums: { title: "Reunion", family_id: family } }
+                    : {}),
+                },
+              ]
+            : [],
+        );
       }
       if (path.endsWith("/photos")) {
         cutoff = params.get("created_at") || "";

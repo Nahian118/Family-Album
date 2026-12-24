@@ -1,11 +1,40 @@
 import { useEffect, useRef, useState } from "react";
-import type { Photo } from "../lib/types";
+import { thumbBatchSize, type Photo } from "../lib/types";
 
 // Keep only a short, bounded history in this mounted family album.
 // No persistent cache, signed links or Drive credentials in the browser.
 export class PhotoCache {
   private entries = new Map<string, { expires: number; blob: Promise<Blob> }>();
+  private queue: string[] = [];
+  private batch?: Promise<FormData>;
+
+  private async thumbnail(id: string) {
+    if (!this.queue.length || this.queue.length === thumbBatchSize) {
+      const ids: string[] = (this.queue = []);
+      this.batch = new Promise<void>((resolve) => setTimeout(resolve, 0)).then(
+        async () => {
+          if (this.queue === ids) {
+            this.queue = [];
+            this.batch = undefined;
+          }
+          const response = await fetch("/api?thumbs=" + ids.join(","), {
+            cache: "no-store",
+            redirect: "error",
+          });
+          if (!response.ok) throw Error("Thumbnail batch unavailable");
+          return response.formData();
+        },
+      );
+    }
+    this.queue.push(id);
+    const form = await this.batch;
+    const image = form?.get(id);
+    if (!(image instanceof Blob)) throw Error("Photo unavailable");
+    return image;
+  }
   clear() {
+    this.queue = [];
+    this.batch = undefined;
     this.entries.clear();
   }
   read(id: string, thumb: boolean) {
@@ -13,16 +42,18 @@ export class PhotoCache {
     const now = Date.now(),
       hit = this.entries.get(url);
     if (hit && hit.expires > now) return hit.blob;
-    const blob = fetch(url, { cache: "no-store", redirect: "error" }).then(
-      async (response) => {
-        if (
-          !response.ok ||
-          !response.headers.get("content-type")?.startsWith("image/")
-        )
-          throw Error("Photo unavailable");
-        return response.blob();
-      },
-    );
+    const single = () =>
+      fetch(url, { cache: "no-store", redirect: "error" }).then(
+        async (response) => {
+          if (
+            !response.ok ||
+            !response.headers.get("content-type")?.startsWith("image/")
+          )
+            throw Error("Photo unavailable");
+          return response.blob();
+        },
+      );
+    const blob = thumb ? this.thumbnail(id).catch(single) : single();
     blob.catch(() => {
       if (this.entries.get(url)?.blob === blob) this.entries.delete(url);
     });

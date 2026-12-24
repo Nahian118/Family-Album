@@ -12,10 +12,12 @@ export default function ShareAlbum({
   album,
   family,
   invite,
+  onChange,
 }: {
   album: { id: string; title: string };
   family: string;
   invite?: () => void;
+  onChange: (shared: boolean) => void;
 }) {
   const [link, setLink] = useState<Link>(),
     [busy, setBusy] = useState(true),
@@ -61,6 +63,7 @@ export default function ShareAlbum({
       if (!res.ok) throw Error(data.error);
       if (!signal?.aborted) {
         setLink(data);
+        onChange(!!data.url);
         setPassword("");
         setFuture(false);
         setDownloads(false);

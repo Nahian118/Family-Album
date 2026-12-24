@@ -171,9 +171,21 @@ export default function Album() {
   const [accessVersion, savedAccess] = useState(0);
   const contributor = data?.current?.role === "contributor";
   const family = data?.current?.id || "";
-  const cache = useRef(new PhotoCache()).current;
+  const [cache] = useState(() => new PhotoCache());
   useEffect(() => () => cache.clear(), [family, cache]);
-  const [shared, setShared] = useState(false);
+  function updateLink(id: string, shared: boolean) {
+    set((prev) =>
+      prev
+        ? {
+            ...prev,
+            links: [
+              ...(prev.links || []).filter((a) => a !== id),
+              ...(shared ? [id] : []),
+            ],
+          }
+        : prev,
+    );
+  }
   const [resume, nextPart] = useState<(() => Promise<void>) | null>(null);
   const [navigating, loadingAlbum] = useState(false);
   const navigation = useRef<AbortController | null>(null);
@@ -196,6 +208,7 @@ export default function Album() {
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      if (id) updateLink(id, result.shared);
       set((prev) =>
         prev ? { ...prev, photos: result.photos, total: result.total } : prev,
       );
@@ -226,34 +239,6 @@ export default function Album() {
       if (advance) view(added[0].id);
     });
   }
-  useEffect(() => {
-    let active = true;
-    setShared(false);
-    if (album && family && !panel)
-      post("audience", album)
-        .then((info) => {
-          if (active) {
-            setShared(info.shared);
-            set((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    links: [
-                      ...(prev.links || []).filter((id) => id !== album),
-                      ...(info.shared ? [album] : []),
-                    ],
-                  }
-                : prev,
-            );
-          }
-        })
-        .catch(() => {
-          if (active) warn("Could not verify album sharing.");
-        });
-    return () => {
-      active = false;
-    };
-  }, [family, album, panel]);
   function post(action: string, id = "", body = new FormData()) {
     body.set("family", family);
     body.set("action", action);
@@ -309,9 +294,6 @@ export default function Album() {
         )[action] || "Saved.",
       );
     });
-  }
-  function archive() {
-    download(true);
   }
   function download(originals = false) {
     nextPart(null);
@@ -900,7 +882,7 @@ export default function Album() {
                   ))}
               </div>
             )}
-            {current && shared && (
+            {current && data.links?.includes(current.id) && (
               <p className="text-[#91452c] mt-2">
                 A guest link is active for this album.
               </p>
@@ -1003,12 +985,13 @@ export default function Album() {
             <ShareAlbum
               album={current}
               family={family}
+              onChange={(shared) => updateLink(current.id, shared)}
               invite={data.albumGrants ? () => open("family") : undefined}
             />
           )}
           {panel === "spaces" && families}
           {panel === "storage" && (owner || data.drive?.transfer) && (
-            <Storage data={data} act={act} archive={archive} />
+            <Storage data={data} act={act} archive={() => download(true)} />
           )}
           {panel === "album" && (
             <form onSubmit={submit("album")}>
@@ -1159,17 +1142,14 @@ export default function Album() {
                   </label>
                   {files.length > 0 && (
                     <p>
-                      Write a caption for each photo.{" "}
-                      {data.memoryDates === false
-                        ? "We’ll use the camera date when available and label the upload date otherwise."
-                        : "Leave the date blank to use the camera date, or the upload date if it’s missing."}
+                      Write a caption for each photo. Leave the date blank to
+                      use the camera date, or the upload date if it’s missing.
                     </p>
                   )}
                   {files.map((draft) => (
                     <MemoryFields
                       key={draft.key}
                       draft={draft}
-                      dates={data.memoryDates !== false}
                       busy={!!busy}
                       remove={() => choose(files.filter((d) => d !== draft))}
                     />
@@ -1258,26 +1238,22 @@ export default function Album() {
                     defaultValue={photo.caption}
                     maxLength={500}
                   />
-                  {data.memoryDates !== false && (
-                    <>
-                      <label>
-                        Memory date
-                        <input
-                          type="date"
-                          name="memory_date"
-                          max="9999-12-31"
-                          defaultValue={photo.memory_date || ""}
-                        />
-                      </label>
-                      <small>
-                        Leave blank to use{" "}
-                        {photo.taken_at
-                          ? "the camera date (" + dayLabel(photo.taken_at) + ")"
-                          : "the upload date"}
-                        .
-                      </small>
-                    </>
-                  )}
+                  <label>
+                    Memory date
+                    <input
+                      type="date"
+                      name="memory_date"
+                      max="9999-12-31"
+                      defaultValue={photo.memory_date || ""}
+                    />
+                  </label>
+                  <small>
+                    Leave blank to use{" "}
+                    {photo.taken_at
+                      ? "the camera date (" + dayLabel(photo.taken_at) + ")"
+                      : "the upload date"}
+                    .
+                  </small>
                   <button className="outline" disabled={!!busy}>
                     Save memory
                   </button>

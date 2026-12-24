@@ -15,15 +15,17 @@ export function connect(
   );
 }
 export async function access(db: ReturnType<typeof connect>) {
-  const {
-    data: { user },
-  } = await db.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    { data: role, error },
+  ] = await Promise.all([db.auth.getUser(), db.rpc("family_role")]);
   if (!user) return null;
-  const { data: role, error } = await db.rpc("family_role");
   if (error) throw Error("Membership check failed");
   if (!role) {
     await db.auth.signOut({ scope: "local" });
     return null;
   }
-  return { id: user.id, email: user.email!, admin: role === "admin" };
+  return { id: user.id, email: user.email! };
 }

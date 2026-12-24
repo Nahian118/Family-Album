@@ -1,6 +1,5 @@
 import { randomBytes, timingSafeEqual, scrypt } from "node:crypto";
 import { promisify } from "node:util";
-import QRCode from "qrcode";
 import { service } from "./server";
 import { seal, unseal } from "./drive";
 export const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -20,13 +19,13 @@ function table() {
 export async function activeLink(album: string) {
   if (!uuid.test(album)) return null;
   const { data, error } = await table()
-    .select("*")
+    .select("*,albums!inner(title,family_id)")
     .eq("album_id", album)
     .maybeSingle();
   if (error) throw error;
   if (!data || (data.expires_at && !(Date.parse(data.expires_at) > Date.now())))
     return null;
-  return data as LinkRow;
+  return data as LinkRow & { albums: { title: string; family_id: string } };
 }
 export async function authorizeLink(header: string | null) {
   const parts = header?.match(/^Bearer ([0-9a-f-]{36})\.([0-9a-f]{64})$/);
@@ -76,7 +75,7 @@ export async function manageShare(
     if (error) throw error;
     return { url: null };
   }
-  let row = await activeLink(album);
+  let row: LinkRow | null = await activeLink(album);
   if (action === "replaceShare" || (!row && action === "enableShare")) {
     const {
       expires = new Date(Date.now() + 7 * 86400000).toISOString(),
@@ -112,6 +111,7 @@ export async function manageShare(
   if (!row) return { url: null };
   const url = new URL("/shared", process.env.APP_URL);
   url.hash = album + "." + unseal(row.token, "link:" + album);
+  const { default: QRCode } = await import("qrcode");
   const qr = await QRCode.toDataURL(url.href, {
     width: 320,
     margin: 3,

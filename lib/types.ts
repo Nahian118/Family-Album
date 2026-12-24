@@ -1,8 +1,9 @@
 export const formats = ["image/jpeg", "image/png", "image/webp", "image/heic"];
+export const thumbBatchSize = 4;
 export const maxSize = 25 * 1024 * 1024;
 // Leave room for multipart headers under Vercel's 4.5 MB request limit.
 export const inlineLimit = 4 * 1024 * 1024;
-export type Person = { display_name: string; relationship: string };
+type Person = { display_name: string; relationship: string };
 export type Photo = {
   id: string;
   album_id: string;
@@ -14,7 +15,7 @@ export type Photo = {
   created_at: string;
   profiles: Person;
 };
-export type Space = {
+type Space = {
   id: string;
   name: string;
   role: string;
@@ -32,7 +33,6 @@ export type Family = {
   spaces: Space[];
   total?: number;
   links?: string[];
-  memoryDates?: boolean;
   current?: Space;
   drive?: {
     connected: boolean;

@@ -45,8 +45,8 @@ test("Drive snapshot records failure and verifies read-back before retry succeed
     "upload",
     async (
       parent: string,
-      name: string,
-      type: string,
+      _name: string,
+      _type: string,
       bytes: Buffer,
       tag: string,
     ) => {

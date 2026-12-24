@@ -99,9 +99,29 @@ module.exports = async function layouts(browser, origin) {
         body: fs.readFileSync(".next/server/app/index.html"),
       }),
     );
-    await page.route(origin + "/api**", (route) => {
+    const batches = [];
+    await page.route(origin + "/api**", async (route) => {
       const req = route.request(),
         url = req.url();
+      const thumbs = new URL(url).searchParams.get("thumbs");
+      if (thumbs) {
+        const ids = thumbs.split(",");
+        batches.push(ids);
+        const form = new FormData();
+        for (const id of ids)
+          form.append(
+            id,
+            new Blob([fs.readFileSync("public/cover.webp")], {
+              type: "image/webp",
+            }),
+            "thumb.webp",
+          );
+        const response = new Response(form);
+        return route.fulfill({
+          contentType: response.headers.get("content-type"),
+          body: Buffer.from(await response.arrayBuffer()),
+        });
+      }
       if (url.includes("comments")) return route.fulfill({ json: [] });
       if (url.includes("photo="))
         return route.fulfill({ path: "public/cover.webp" });
@@ -129,6 +149,13 @@ module.exports = async function layouts(browser, origin) {
     await page.getByPlaceholder("Uncle", { exact: true }).fill("Aunt");
     await click("Open album");
     await page.locator(".print").first().waitFor();
+    await page.waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll(".print img"))
+          .slice(0, 4)
+          .filter((i) => i.naturalWidth).length === 4,
+    );
+    assert.ok(batches.some((ids) => ids.join(",") === "0,1,2,3"));
     await check("timeline");
     await click("Reunion");
     await page.getByText("Download ZIP").waitFor();
@@ -143,13 +170,11 @@ module.exports = async function layouts(browser, origin) {
       await click(name);
       await page.locator("dialog").waitFor();
       if (label === "upload")
-        await page
-          .locator("[type=file]")
-          .setInputFiles({
-            name: "photo".repeat(16) + ".webp",
-            mimeType: "image/webp",
-            buffer: fs.readFileSync("public/cover.webp"),
-          });
+        await page.locator("[type=file]").setInputFiles({
+          name: "photo".repeat(16) + ".webp",
+          mimeType: "image/webp",
+          buffer: fs.readFileSync("public/cover.webp"),
+        });
       if (label === "sharing") {
         await page.getByLabel("Link expires").selectOption("custom");
       }
