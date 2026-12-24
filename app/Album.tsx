@@ -1,5 +1,14 @@
 "use client";
-import { useEffect, useState, useRef, ReactNode, FormEvent } from "react";
+import { useSwipe } from "./useSwipe";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useState,
+  useRef,
+  ReactNode,
+  FormEvent,
+} from "react";
 import {
   Plus,
   Users,
@@ -87,6 +96,34 @@ function Modal({
     </dialog>
   );
 }
+const PhotoCard = memo(function PhotoCard({
+  photo,
+  cache,
+  eager,
+  editable,
+  open,
+}: {
+  photo: Photo;
+  cache: PhotoCache;
+  eager: boolean;
+  editable: boolean;
+  open: (id: string) => void;
+}) {
+  return (
+    <button className="print" onClick={() => open(photo.id)}>
+      <div className="photo-frame">
+        <CachedPhoto photo={photo} cache={cache} thumb eager={eager} />
+      </div>
+      <span>
+        {dayLabel(memoryDay(photo), !photo.memory_date && !photo.taken_at)}
+      </span>
+      <p>
+        {photo.caption ||
+          (editable ? "Write a memory" : "No memory written yet")}
+      </p>
+    </button>
+  );
+});
 function MemoryImage({
   photo,
   cache,
@@ -168,6 +205,14 @@ export default function Album() {
     }
     view(photos[(index + by + photos.length) % photos.length].id);
   };
+  const swipe = useSwipe((direction) => {
+    if (!busy && photos.length > 1) step(direction);
+  });
+  const openPhoto = useCallback((id: string) => {
+    warn("");
+    notice("");
+    view(id);
+  }, []);
   const [accessVersion, savedAccess] = useState(0);
   const contributor = data?.current?.role === "contributor";
   const family = data?.current?.id || "";
@@ -928,11 +973,8 @@ export default function Album() {
         </div>
         {!panel && !photo && status}
         {navigating ? (
-          <div
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
-            aria-busy="true"
-          >
-            {[0, 1, 2].map((i) => (
+          <div className="photo-grid" aria-busy="true">
+            {[0, 1, 2, 3].map((i) => (
               <div
                 key={i}
                 className="aspect-square motion-safe:animate-pulse bg-[#ede7de] rounded"
@@ -946,26 +988,16 @@ export default function Album() {
             {upload}
           </div>
         ) : (
-          <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-6">
+          <div className="photo-grid">
             {photos.map((p, i) => (
-              <button
+              <PhotoCard
                 key={p.id}
-                className="print"
-                onClick={() => {
-                  warn("");
-                  notice("");
-                  view(p.id);
-                }}
-              >
-                <CachedPhoto photo={p} cache={cache} thumb eager={i < 4} />
-                <span>
-                  {dayLabel(memoryDay(p), !p.memory_date && !p.taken_at)}
-                </span>
-                <p>
-                  {p.caption ||
-                    (editable(p) ? "Write a memory" : "No memory written yet")}
-                </p>
-              </button>
+                photo={p}
+                cache={cache}
+                editable={editable(p)}
+                eager={i < 4}
+                open={openPhoto}
+              />
             ))}
           </div>
         )}
@@ -1175,7 +1207,7 @@ export default function Album() {
       )}
       {photo && (
         <Modal wide close={() => open()}>
-          <div className="viewer">
+          <div className="viewer" {...swipe}>
             <button className="exit" onClick={() => open()}>
               <ArrowLeft />
               Back

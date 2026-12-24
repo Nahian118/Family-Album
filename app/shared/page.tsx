@@ -9,6 +9,8 @@ import {
   Maximize,
   Minimize,
 } from "lucide-react";
+import { limitedConnection } from "../PhotoCache";
+import { useSwipe } from "../useSwipe";
 import Emblem from "../Emblem";
 import { dayLabel } from "../../lib/memory";
 type Picture = {
@@ -98,7 +100,7 @@ function PictureView({
           void load();
         }
       },
-      { rootMargin: "300px" },
+      { rootMargin: limitedConnection() ? "60px" : "300px" },
     );
     if (large) void load();
     else observer.observe(frame.current!);
@@ -109,7 +111,7 @@ function PictureView({
     };
   }, [photo.id, token, large, attempt]);
   return (
-    <div ref={frame} className={large ? "guest-image" : "guest-thumb"}>
+    <div ref={frame} className={large ? "guest-image" : "photo-frame"}>
       {failed ? (
         <span>
           Photo unavailable{" "}
@@ -121,6 +123,7 @@ function PictureView({
             id={large ? undefined : "guest-" + photo.id}
             src={src}
             alt={photo.caption || "Album photo"}
+            decoding="async"
             draggable={false}
             onLoad={onReady}
             onError={() => warn(true)}
@@ -157,8 +160,7 @@ export default function SharedAlbum() {
   const [index, setIndex] = useState(-1),
     [playing, play] = useState(false),
     [full, expand] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null),
-    touch = useRef<number | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const photos = album?.photos || [],
     count = photos.length,
     photo = photos[index];
@@ -297,6 +299,7 @@ export default function SharedAlbum() {
     },
     [count, index, album?.total, more],
   );
+  const swipe = useSwipe(step);
   const close = () => {
     play(false);
     select(-1);
@@ -384,7 +387,7 @@ export default function SharedAlbum() {
           </button>
         )}
       </section>
-      <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-6">
+      <div className="photo-grid">
         {photos.map((p, i) => (
           <button key={p.id} className="print" onClick={() => select(i)}>
             <PictureView photo={p} token={token} />
@@ -442,16 +445,7 @@ export default function SharedAlbum() {
               </button>
             )}
           </div>
-          <div
-            className="viewer"
-            onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
-            onTouchEnd={(e) => {
-              if (touch.current === null) return;
-              const delta = e.changedTouches[0].clientX - touch.current;
-              if (Math.abs(delta) > 55) step(delta < 0 ? 1 : -1);
-              touch.current = null;
-            }}
-          >
+          <div className="viewer" {...swipe}>
             <PictureView
               key={photo.id}
               photo={photo}

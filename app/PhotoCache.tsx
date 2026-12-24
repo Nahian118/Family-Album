@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { thumbBatchSize, type Photo } from "../lib/types";
 
+export function limitedConnection() {
+  const net = (
+    navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }
+  ).connection;
+  return (
+    net?.saveData || ["slow-2g", "2g", "3g"].includes(net?.effectiveType ?? "")
+  );
+}
+
 // Keep only a short, bounded history in this mounted family album.
 // No persistent cache, signed links or Drive credentials in the browser.
 export class PhotoCache {
@@ -37,22 +48,24 @@ export class PhotoCache {
     this.batch = undefined;
     this.entries.clear();
   }
-  read(id: string, thumb: boolean) {
+  read(id: string, thumb: boolean, preload = false) {
     const url = "/api?photo=" + id + (thumb ? "&thumb" : "&view");
     const now = Date.now(),
       hit = this.entries.get(url);
     if (hit && hit.expires > now) return hit.blob;
     const single = () =>
-      fetch(url, { cache: "no-store", redirect: "error" }).then(
-        async (response) => {
-          if (
-            !response.ok ||
-            !response.headers.get("content-type")?.startsWith("image/")
-          )
-            throw Error("Photo unavailable");
-          return response.blob();
-        },
-      );
+      fetch(url, {
+        cache: "no-store",
+        redirect: "error",
+        priority: preload ? "low" : thumb ? "auto" : "high",
+      }).then(async (response) => {
+        if (
+          !response.ok ||
+          !response.headers.get("content-type")?.startsWith("image/")
+        )
+          throw Error("Photo unavailable");
+        return response.blob();
+      });
     const blob = thumb ? this.thumbnail(id).catch(single) : single();
     blob.catch(() => {
       if (this.entries.get(url)?.blob === blob) this.entries.delete(url);
@@ -67,14 +80,8 @@ export class PhotoCache {
     return blob;
   }
   warm(id: string) {
-    const net = (
-      navigator as Navigator & {
-        connection?: { saveData?: boolean; effectiveType?: string };
-      }
-    ).connection;
-    if (document.hidden || net?.saveData || net?.effectiveType?.includes("2g"))
-      return;
-    void this.read(id, false).catch(() => {});
+    if (document.hidden || limitedConnection()) return;
+    void this.read(id, false, true).catch(() => {});
   }
 }
 export function CachedPhoto({
@@ -110,7 +117,8 @@ export function CachedPhoto({
       }
     }
     let observer: IntersectionObserver | undefined;
-    if (eager || !thumb) void load();
+    const limited = limitedConnection();
+    if (!thumb || (eager && !limited)) void load();
     else {
       observer = new IntersectionObserver(
         (entries) => {
@@ -119,7 +127,7 @@ export function CachedPhoto({
             void load();
           }
         },
-        { rootMargin: "400px" },
+        { rootMargin: limited ? "60px" : "300px" },
       );
       observer.observe(ref.current!);
     }

@@ -12,10 +12,16 @@ export function memoryDay(photo: {
 }) {
   return (photo.memory_date || photo.taken_at || photo.created_at).slice(0, 10);
 }
+const formatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 export function dayLabel(value: string, uploaded = false) {
-  const date = new Date(value.slice(0, 10) + "T12:00:00Z").toLocaleDateString(
-    "en-GB",
-    { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" },
-  );
+  const day = new Date(value.slice(0, 10) + "T12:00:00Z");
+  const date = Number.isNaN(day.getTime())
+    ? "Unknown date"
+    : formatter.format(day);
   return (uploaded ? "Uploaded " : "") + date;
 }

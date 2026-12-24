@@ -361,6 +361,7 @@ async function check() {
     assert.deepEqual(errors, []);
     await require("./layout.cjs")(browser, origin);
     await require("./contributors.cjs")(browser, origin);
+    await require("./smooth.cjs")(browser, origin);
     console.log(
       "Fixture onboarding, gallery, viewer, file selection and ZIP passed",
     );
