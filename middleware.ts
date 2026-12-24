@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { access, configured, connect } from "./lib/access";
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
-  // GET /api uses the cookie-bound Supabase client in its handler. Photo
-  // lookups are authorized by RLS before any private storage access.
-  if (path === "/api" && req.method === "GET" && configured)
-    return NextResponse.next();
+  // No session is possible without cookies. The handler independently verifies
+  // authenticated actions and uses RLS for every requested photo.
+  if (path === "/api" && configured) {
+    if (!req.cookies.getAll().length)
+      return NextResponse.json(
+        { error: "Please sign in again." },
+        { status: 401, headers: { "Cache-Control": "private, no-store" } },
+      );
+    if (req.method === "GET" || req.headers.get("origin") === process.env.APP_URL)
+      return NextResponse.next();
+  }
   if (
     [
       "/login",
