@@ -190,6 +190,12 @@ function MemoryImage({
     </>
   );
 }
+function albumUrl(family: string, album: string) {
+  const params = new URLSearchParams({ family });
+  if (album) params.set("album", album);
+  return "/?" + params;
+}
+
 export default function Album() {
   const [data, set] = useState<Family>(),
     [album, select] = useState(""),
@@ -221,8 +227,14 @@ export default function Album() {
   const openPhoto = useCallback((id: string) => {
     warn("");
     notice("");
+    history.pushState({ viewer: id }, "", location.href);
     view(id);
   }, []);
+  useEffect(() => {
+    // Swiping updates the same entry, so Back always closes the viewer.
+    if (focus && history.state?.viewer && history.state.viewer !== focus)
+      history.replaceState({ viewer: focus }, "", location.href);
+  }, [focus]);
   const [accessVersion, savedAccess] = useState(0);
   const contributor = data?.current?.role === "contributor";
   const family = data?.current?.id || "";
@@ -245,10 +257,16 @@ export default function Album() {
   const [navigating, loadingAlbum] = useState(false);
   const navigation = useRef<AbortController | null>(null);
   const loadedAlbum = useRef("");
-  async function browse(id: string) {
+  async function browse(id: string, restoring = false) {
     if (busy) return;
     navigation.current?.abort();
+    const previous = navigating ? loadedAlbum.current : album;
+    function recordAlbum() {
+      if (!restoring && id !== previous)
+        history.pushState({}, "", albumUrl(family, id));
+    }
     if (!id) {
+      recordAlbum();
       select("");
       loadingAlbum(false);
       warn("");
@@ -272,6 +290,7 @@ export default function Album() {
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      recordAlbum();
       if (id !== "all") updateLink(id, result.shared);
       window.scrollTo(0, 0);
       set((prev) =>
@@ -279,6 +298,8 @@ export default function Album() {
       );
     } catch (e) {
       if (!controller.signal.aborted) {
+        if (restoring)
+          history.replaceState({}, "", albumUrl(family, loadedAlbum.current));
         select(loadedAlbum.current);
         warn((e as Error).message);
       }
@@ -349,8 +370,16 @@ export default function Album() {
             : "&album=" + encodeURIComponent(target)),
     );
     set(next);
-    if (next.current)
-      history.replaceState(null, "", "/?family=" + next.current.id);
+    if (next.current) {
+      const valid =
+        target === "all" ||
+        next.albums.some((a: { id: string }) => a.id === target);
+      const destination = valid ? target : "";
+      select(destination);
+      const url = albumUrl(next.current.id, destination);
+      if (location.pathname + location.search !== url || !focus)
+        history.replaceState({}, "", url);
+    }
   }
   const [message, notice] = useState("");
   function act(action: string, id = "") {
@@ -468,8 +497,53 @@ export default function Album() {
         );
       else notice(result === "moved" ? "Archive moved." : "Drive connected.");
     }
-    refresh().catch((e) => warn(e.message));
+    const params = new URLSearchParams(location.search);
+    const target = params.get("album") || "";
+    refresh(
+      params.get("family") || "",
+      target === "all" || /^[\da-f-]{36}$/i.test(target) ? target : "",
+    ).catch((e) => warn(e.message));
   }, []);
+  const pendingBack = useRef<{ url: string; viewer?: string } | null>(null);
+  const afterViewer = useRef("");
+  useEffect(() => {
+    function restore() {
+      if (location.pathname !== "/" || !family) return;
+      if (busy) {
+        pendingBack.current = {
+          url: location.href,
+          viewer: history.state?.viewer,
+        };
+        return;
+      }
+      const params = new URLSearchParams(location.search);
+      if (params.get("family") !== family) {
+        location.reload();
+        return;
+      }
+      const target = params.get("album") || "";
+      const valid =
+        target === "all" || data?.albums.some((a) => a.id === target);
+      const id = valid ? target : "";
+      if (target !== id) history.replaceState({}, "", albumUrl(family, id));
+      show(afterViewer.current);
+      afterViewer.current = "";
+      choose([]);
+      warn("");
+      notice("");
+      const viewer = history.state?.viewer;
+      view(id === album && photos.some((p) => p.id === viewer) ? viewer : "");
+      if (id !== album || navigating) void browse(id, true);
+    }
+    if (!busy && pendingBack.current) {
+      const { url, viewer } = pendingBack.current;
+      history.replaceState({ viewer }, "", url);
+      pendingBack.current = null;
+      restore();
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [family, album, data, navigating, busy]);
   useEffect(() => {
     if (!focus || contributor) return;
     const controller = new AbortController();
@@ -501,6 +575,11 @@ export default function Album() {
   }, [focus, busy]);
   function open(name = "") {
     if (busy) return;
+    if (focus && history.state?.viewer) {
+      afterViewer.current = name;
+      history.back();
+      return;
+    }
     if (navigating) {
       navigation.current?.abort();
       select(loadedAlbum.current);

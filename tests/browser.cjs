@@ -384,6 +384,11 @@ async function check() {
     await page.locator(".print").nth(29).click();
     await page.getByLabel("Next photo").click();
     await page.getByText("31 / 33").waitFor();
+    await page.goBack();
+    await page.locator(".viewer").waitFor({ state: "hidden" });
+    assert.equal(await page.locator(".print").count(), 33);
+    await page.goForward();
+    await page.getByText("31 / 33").waitFor();
     await page.keyboard.press("Escape");
     await page.getByText("All Memories", { exact: true }).click();
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
@@ -410,6 +415,17 @@ async function check() {
       await button(title).waitFor();
     }
     await button("Picnic").click();
+    await page.waitForURL(/album=3$/);
+    await page.goBack();
+    await button("Picnic").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("album"), "c");
+    await page.goBack();
+    await button("Cousins Side").waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("album"), false);
+    await page.goForward();
+    await button("Picnic").waitFor();
+    await page.goForward();
+    await page.getByRole("heading", { name: "Picnic", exact: true }).waitFor();
     await page.locator(".album-breadcrumbs").getByText("Cousins Side").click();
     await button("Eid 2026").waitFor();
     await button("All Memories").click();
