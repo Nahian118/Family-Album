@@ -11,9 +11,11 @@ type Link = {
 export default function ShareAlbum({
   album,
   family,
+  invite,
 }: {
   album: { id: string; title: string };
   family: string;
+  invite?: () => void;
 }) {
   const [link, setLink] = useState<Link>(),
     [busy, setBusy] = useState(true),
@@ -135,6 +137,14 @@ export default function ShareAlbum({
     <section className="share-panel">
       <h2>Share album</h2>
       <strong>{album.title}</strong>
+      {invite && (
+        <>
+          <button className="outline" onClick={invite}>
+            Invite contributors
+          </button>
+          <h3>View-only guest link</h3>
+        </>
+      )}
       <p>
         Anyone with the link can view and save photos, captions and dates,
         unless you set a password. Viewers can still save previews without a

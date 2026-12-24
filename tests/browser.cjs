@@ -370,6 +370,7 @@ async function check() {
     assert.equal(await page.getByLabel("Memory date").count(), 0);
     assert.deepEqual(errors, []);
     await require("./layout.cjs")(browser, origin);
+    await require("./contributors.cjs")(browser, origin);
     console.log(
       "Fixture onboarding, gallery, viewer, file selection and ZIP passed",
     );

@@ -6,6 +6,7 @@ export type Person = { display_name: string; relationship: string };
 export type Photo = {
   id: string;
   album_id: string;
+  contribution_id?: string | null;
   uploader_id: string;
   caption: string;
   taken_at: string | null;
@@ -19,7 +20,15 @@ export type Space = {
   role: string;
   expires_at: string | null;
 };
+export type AlbumGrant = {
+  id: string;
+  family_id: string;
+  album_id: string;
+  valid_until: string | null;
+};
 export type Family = {
+  accessList?: (AlbumGrant & { title: string })[];
+  albumGrants?: (AlbumGrant & { email: string })[] | null;
   spaces: Space[];
   total?: number;
   links?: string[];

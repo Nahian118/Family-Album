@@ -28,6 +28,7 @@ import { MemoryFields, type Draft } from "./MemoryFields";
 import { dayLabel, memoryDay } from "../lib/memory";
 import { CachedPhoto, PhotoCache } from "./PhotoCache";
 import Storage from "./Storage";
+import { AlbumAccess, duration } from "./AlbumAccess";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
 function date(s: string) {
@@ -167,6 +168,8 @@ export default function Album() {
     }
     view(photos[(index + by + photos.length) % photos.length].id);
   };
+  const [accessVersion, savedAccess] = useState(0);
+  const contributor = data?.current?.role === "contributor";
   const family = data?.current?.id || "";
   const cache = useRef(new PhotoCache()).current;
   useEffect(() => () => cache.clear(), [family, cache]);
@@ -393,7 +396,7 @@ export default function Album() {
     refresh().catch((e) => warn(e.message));
   }, []);
   useEffect(() => {
-    if (!focus) return;
+    if (!focus || contributor) return;
     const controller = new AbortController();
     let active = true;
     comment([]);
@@ -408,7 +411,7 @@ export default function Album() {
       active = false;
       controller.abort();
     };
-  }, [focus, noteVersion]);
+  }, [focus, noteVersion, contributor]);
   useEffect(() => {
     if (!focus) return;
     function key(e: KeyboardEvent) {
@@ -554,9 +557,13 @@ export default function Album() {
           el.reset();
           return;
         }
-        if (action === "invite") {
-          el.reset();
-          notice("Invitation saved. Send the sign-in link below.");
+        if (action === "invite" || action === "setAlbums") {
+          savedAccess((n) => n + 1);
+          notice(
+            action === "invite"
+              ? "Invitation saved. Send the sign-in link below."
+              : "Album access updated.",
+          );
         } else show("");
         await refresh();
       });
@@ -685,6 +692,13 @@ export default function Album() {
               {space.expires_at &&
                 " · Invitation expires " + date(space.expires_at)}
             </p>
+            {data.accessList
+              ?.filter((g) => g.family_id === space.id)
+              .map((g) => (
+                <p key={g.id}>
+                  {g.title} · {duration(g.valid_until)}
+                </p>
+              ))}
           </div>
           {space.expires_at ? (
             <div>
@@ -713,7 +727,7 @@ export default function Album() {
           )}
         </div>
       ))}
-      {family && (
+      {family && !contributor && (
         <form onSubmit={submit("createSpace")}>
           <label>
             Start a family space
@@ -749,7 +763,21 @@ export default function Album() {
       New album
     </button>
   );
-  const canEdit = photo && (admin || photo.uploader_id === data.me.id);
+  const grants = data.accessList?.filter((g) => g.family_id === family) ?? [];
+  function editable(p: Photo) {
+    return (
+      admin ||
+      (p.uploader_id === data!.me.id &&
+        (!contributor ||
+          grants.some(
+            (g) =>
+              g.id === p.contribution_id &&
+              g.album_id === p.album_id &&
+              (!g.valid_until || Date.parse(g.valid_until) > Date.now()),
+          )))
+    );
+  }
+  const canEdit = photo && editable(photo);
   return (
     <>
       <header>
@@ -828,7 +856,7 @@ export default function Album() {
         )}
         <nav className="album-tabs" aria-label="Albums">
           <button className={!current ? "tab" : ""} onClick={() => browse("")}>
-            All Memories
+            {contributor ? "Shared with me" : "All Memories"}
           </button>
           {data.albums.map((a) => (
             <button
@@ -845,7 +873,10 @@ export default function Album() {
         </nav>
         <div className="album-heading">
           <div>
-            <h1>{current?.title || "All Memories"}</h1>
+            <h1>
+              {current?.title ||
+                (contributor ? "Shared with me" : "All Memories")}
+            </h1>
             <p>
               {navigating
                 ? "Loading photos…"
@@ -854,13 +885,28 @@ export default function Album() {
                   (total === 1 ? "photo" : "photos") +
                   " · Latest uploads first"}
             </p>
+            {contributor && (
+              <div className="mt-2">
+                <p>
+                  You can add photos and edit or delete only your own uploads
+                  made during this access.
+                </p>
+                {grants
+                  .filter((g) => !current || g.album_id === current.id)
+                  .map((g) => (
+                    <p key={g.id}>
+                      {g.title} · {duration(g.valid_until)}
+                    </p>
+                  ))}
+              </div>
+            )}
             {current && shared && (
               <p className="text-[#91452c] mt-2">
                 A guest link is active for this album.
               </p>
             )}
           </div>
-          {(admin || (current && photos.length > 0)) && (
+          {(admin || (!contributor && current && photos.length > 0)) && (
             <div className="album-tools">
               {admin && newAlbum}
               {current && admin && (
@@ -935,9 +981,7 @@ export default function Album() {
                 </span>
                 <p>
                   {p.caption ||
-                    (admin || p.uploader_id === data.me.id
-                      ? "Write a memory"
-                      : "No memory written yet")}
+                    (editable(p) ? "Write a memory" : "No memory written yet")}
                 </p>
               </button>
             ))}
@@ -956,7 +1000,11 @@ export default function Album() {
       {panel && (
         <Modal close={() => open()}>
           {panel === "share" && current && admin && (
-            <ShareAlbum album={current} family={family} />
+            <ShareAlbum
+              album={current}
+              family={family}
+              invite={data.albumGrants ? () => open("family") : undefined}
+            />
           )}
           {panel === "spaces" && families}
           {panel === "storage" && (owner || data.drive?.transfer) && (
@@ -977,7 +1025,7 @@ export default function Album() {
               <button className="primary">Create album</button>
             </form>
           )}
-          {panel === "family" && (
+          {panel === "family" && admin && (
             <>
               <h2>Family access</h2>
               <section className="link-list">
@@ -1003,23 +1051,16 @@ export default function Album() {
                   ))}
               </section>
               <p>
-                Invite a Google email for seven days. Share the sign-in link
-                privately. Only the matching account can accept.
+                Send the sign-in link privately. The invited Google account has
+                seven days to accept. This deadline is separate from album
+                access.
               </p>
-              <form onSubmit={submit("invite")}>
-                <input
-                  type="email"
-                  name="email"
-                  aria-label="Google email"
-                  placeholder="Google email"
-                  required
-                />
-                <select name="role" aria-label="Role">
-                  <option value="member">Member</option>
-                  {owner && <option value="admin">Admin</option>}
-                </select>
-                <button className="primary">Add email</button>
-              </form>
+              <AlbumAccess
+                key={accessVersion}
+                family={data}
+                selected={current?.id}
+                submit={submit}
+              />
               <button
                 className="outline mt-4 w-full"
                 onClick={() =>
@@ -1041,9 +1082,20 @@ export default function Album() {
                       {i.role}{" "}
                       {i.expires_at && " · Invite until " + date(i.expires_at)}
                     </p>
+                    {data.albumGrants &&
+                      ["member", "contributor"].includes(i.role) && (
+                        <AlbumAccess
+                          key={accessVersion}
+                          family={data}
+                          person={i}
+                          submit={submit}
+                        />
+                      )}
                   </div>
                   {i.role !== "owner" &&
-                    (owner || i.role === "member") &&
+                    (owner ||
+                      i.role === "member" ||
+                      i.role === "contributor") &&
                     i.email !== data.me.email.toLowerCase() && (
                       <button
                         aria-label={"Remove " + i.email}
@@ -1233,10 +1285,12 @@ export default function Album() {
               </details>
             ) : null}
             <div className="photo-tools">
-              <a className="outline" download href={url(photo) + "&download"}>
-                <Download size={17} />
-                Download
-              </a>
+              {!contributor && (
+                <a className="outline" download href={url(photo) + "&download"}>
+                  <Download size={17} />
+                  Download
+                </a>
+              )}
               {canEdit && (
                 <button
                   aria-label="Delete photo"
@@ -1254,24 +1308,28 @@ export default function Album() {
               {upload}
             </div>
             {status}
-            <h3>Family comments</h3>
-            {notes.map((n) => (
-              <div key={n.id} className="my-4">
-                <strong>{n.profiles.display_name}</strong>
-                <small> · {date(n.created_at)}</small>
-                <p>{n.body}</p>
-              </div>
-            ))}
-            <form onSubmit={submit("comment", photo.id)}>
-              <textarea
-                required
-                name="body"
-                placeholder="Write a comment…"
-                aria-label="Comment"
-                maxLength={1500}
-              />
-              <button className="primary">Post comment</button>
-            </form>
+            {!contributor && (
+              <>
+                <h3>Family comments</h3>
+                {notes.map((n) => (
+                  <div key={n.id} className="my-4">
+                    <strong>{n.profiles.display_name}</strong>
+                    <small> · {date(n.created_at)}</small>
+                    <p>{n.body}</p>
+                  </div>
+                ))}
+                <form onSubmit={submit("comment", photo.id)}>
+                  <textarea
+                    required
+                    name="body"
+                    placeholder="Write a comment…"
+                    aria-label="Comment"
+                    maxLength={1500}
+                  />
+                  <button className="primary">Post comment</button>
+                </form>
+              </>
+            )}
           </aside>
         </Modal>
       )}

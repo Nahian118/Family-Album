@@ -43,6 +43,18 @@ async function read(req: Request) {
       .eq("id", id)
       .maybeSingle();
     if (!data) return fail("Photo unavailable.", 404);
+    const screen =
+      (params.has("thumb") || params.has("view")) &&
+      !params.has("original") &&
+      !params.has("download") &&
+      !params.has("comments");
+    if (!screen) {
+      const { data: role } = await db.rpc("space_role", {
+        space: data.family_id,
+      });
+      if (!["owner", "admin", "member"].includes(role))
+        return fail("Full family access required.", 403);
+    }
     if (params.has("comments"))
       return json(
         await list(
@@ -188,10 +200,21 @@ async function read(req: Request) {
   const current =
     spaces.find((s: any) => !s.expires_at && s.id === params.get("family")) ||
     spaces.find((s: any) => !s.expires_at);
+  const accessList = spaces.some((s: any) => s.role === "contributor")
+    ? await list(db.rpc("my_album_access").order("id"))
+    : [];
   if (!current)
-    return json({ me, profile, spaces, albums: [], photos: [], invites: [] });
+    return json({
+      me,
+      profile,
+      spaces,
+      accessList,
+      albums: [],
+      photos: [],
+      invites: [],
+    });
   const space = current.id;
-  me.admin = current.role !== "member";
+  me.admin = ["admin", "owner"].includes(current.role);
   const owner = current.role === "owner";
   if (params.has("manifest") || params.has("quota")) {
     if (!owner || params.get("family") !== space)
@@ -204,8 +227,8 @@ async function read(req: Request) {
     return json(about.storageQuota);
   }
   const page = feed(space);
-  const [dateColumn, row, pending, albums, result, invites] = await Promise.all(
-    [
+  const [dateColumn, row, pending, albums, result, invites, albumGrants] =
+    await Promise.all([
       db.from("photos").select("memory_date").limit(0),
       driveRow(space),
       me.admin ? driveRow(space, false) : null,
@@ -227,8 +250,16 @@ async function read(req: Request) {
               .order("email"),
           )
         : [],
-    ],
-  );
+      me.admin
+        ? list(
+            db
+              .from("album_grants")
+              .select("id,album_id,email,valid_until,family_id")
+              .eq("family_id", space)
+              .order("id"),
+          ).catch(() => null)
+        : null,
+    ]);
   if (result.error) throw result.error;
   const photos = result.data,
     total = result.count;
@@ -268,6 +299,8 @@ async function read(req: Request) {
     albums,
     photos,
     invites,
+    accessList,
+    albumGrants,
     total,
     memoryDates: !dateColumn.error,
     links,
@@ -363,6 +396,11 @@ async function write(req: Request) {
   }
   const { data: role } = await db.rpc("space_role", { space });
   if (!role) return fail("No access to this family.", 403);
+  if (
+    role === "contributor" &&
+    !["audience", "upload", "stage", "caption", "deletePhoto"].includes(action)
+  )
+    return fail("Album contributor access only.", 403);
   const owner = role === "owner",
     adminDb = service();
   if (
@@ -409,6 +447,43 @@ async function write(req: Request) {
     return done(
       db.from("albums").insert({ family_id: space, title: field("title") }),
     );
+  if (
+    action === "setAlbums" ||
+    (action === "invite" && field("role") === "contributor")
+  ) {
+    if (!owner && role !== "admin") return fail("Admin required.", 403);
+    const selected = form.getAll("albums").map(String);
+    const prior = action === "invite" ? "new" : field("prior");
+    if (
+      !selected.length ||
+      selected.some((a) => !uuid.test(a)) ||
+      new Set(selected).size !== selected.length ||
+      (action === "setAlbums" && !["member", "contributor"].includes(prior))
+    )
+      return fail("Select one or more albums.");
+    const deadlines = selected.map((a) => field("until-" + a));
+    if (
+      deadlines.some((d) => d !== "lifetime" && !(Date.parse(d) > Date.now()))
+    )
+      return fail("Choose Lifetime or a future end date for each album.");
+    const { error } = await db.rpc("set_album_access", {
+      space,
+      recipient: field("email").toLowerCase(),
+      selected,
+      prior,
+      deadlines: deadlines.map((d) =>
+        d === "lifetime" ? null : new Date(d).toISOString(),
+      ),
+    });
+    if (error?.code === "PT429") return limited();
+    if (error)
+      return fail(
+        "Could not save album access. Check the email, existing invitations and album selection.",
+      );
+    return json(true);
+  }
+  if (action === "invite" && !["member", "admin"].includes(field("role")))
+    return fail("Choose an access level.");
   if (action === "invite")
     return done(
       db.from("family_whitelist").insert({

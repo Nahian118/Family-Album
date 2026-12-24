@@ -668,6 +668,35 @@ dialog form > textarea {
 .memory-fields button {
   flex: none;
 }
+.grant-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #faf8f5;
+  overflow-wrap: anywhere;
+}
+.grant-choice label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.grant-choice input[type="checkbox"] {
+  flex: none;
+}
+.grant-choice label + label {
+  margin-left: 24px;
+  color: var(--clay);
+}
+.member-row:has(form) {
+  align-items: flex-start;
+}
+.member-row > div:has(form) {
+  flex: 1;
+}
 .member-row {
   justify-content: space-between;
   padding: 14px 0;

@@ -16,6 +16,13 @@ export default function Privacy() {
         expire after seven days. Expired invitations can remain in the admin
         list until removed.
       </p>
+      <p>
+        Album contributors see selected albums, including previews, captions,
+        dates and uploader profiles. They can add photos and edit or delete
+        their own uploads made during their current access. We store the album
+        selection and any end date. Lifetime access continues until revoked.
+        Removing access leaves shared photos in the album.
+      </p>
       <h2>Photos and Google Drive</h2>
       <p>
         The owner authorizes access to files the app creates or that they select

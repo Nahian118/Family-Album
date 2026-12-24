@@ -56,6 +56,19 @@ export async function manifest(row: Drive) {
     created_at: new Date().toISOString(),
     family: family.data,
     members,
+    ...(members.some((m) => m.role === "contributor")
+      ? {
+          album_grants: (
+            await list(
+              db
+                .from("album_grants")
+                .select("*")
+                .eq("family_id", space)
+                .order("id"),
+            )
+          ).filter((g) => members.some((m) => m.email === g.email)),
+        }
+      : {}),
     albums,
     photos,
     comments,

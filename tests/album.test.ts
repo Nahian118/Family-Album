@@ -100,6 +100,9 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       );
     await db.exec("reset role");
     await db.exec(readFileSync("supabase/migrations/004_memories.sql", "utf8"));
+    await db.exec(
+      readFileSync("supabase/migrations/005_album_contributors.sql", "utf8"),
+    );
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
     const second = (
@@ -165,7 +168,139 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       db.exec("select create_space('extra')"),
       /try again later/,
     );
+    await checkContributors(db, first, second, as, count, uid);
   } finally {
     await db.close();
   }
 });
+
+async function checkContributors(
+  db: PGlite,
+  first: string,
+  second: string,
+  as: (n: number) => Promise<unknown>,
+  count: (name: string) => Promise<number>,
+  uid: (n: number) => string,
+) {
+  const [a, b, c] = ["a", "b", "c"].map(
+    (x) => "00000000-0000-4000-8000-00000000000" + x,
+  );
+  const invite = (ids: string[], prior = "new", email = "3@test.com") =>
+    db.exec(
+      `select set_album_access('${first}','${email}',array[${ids.map((id) => "'" + id + "'").join(",")}]::uuid[],'${prior}')`,
+    );
+  const publish = (album: string, n: number, i: number) =>
+    db.exec(
+      `reset role; set role service_role; select publish_memory('${first}','${uid(8)}','${uid(i)}','${album}','${uid(n)}','Story',null,'original','shared','image/jpeg');reset role`,
+    );
+  const accept = () => db.exec(`select answer_invite('${first}',true)`);
+  await as(1);
+  await db.exec(`reset role;insert into albums(id,family_id,title) values('${a}','${first}','A'),('${b}','${first}','B'),('${c}','${first}','C');
+ reset role;insert into drives(id,family_id,manager,account,root,folder,secret,active) values('${uid(8)}','${first}','1@test.com','owner','root','first','secret',true)`);
+  const other = (
+    await db.query<{ id: string }>(
+      `select id from albums where family_id='${second}' limit 1`,
+    )
+  ).rows[0].id;
+  await publish(a, 1, 1);
+  await publish(c, 1, 2);
+  await as(1);
+  await db.exec(
+    `insert into comments(family_id,photo_id,body) values('${first}','${uid(1)}','private')`,
+  );
+  await assert.rejects(invite([]));
+  await assert.rejects(invite([a, other]));
+  await assert.rejects(invite([a], "member", "1@test.com"));
+  await assert.rejects(
+    db.exec(
+      `select set_album_access('${first}','3@test.com',array['${a}']::uuid[],'new',array[now()-interval '1 day'])`,
+    ),
+  );
+  await db.exec(
+    `select set_album_access('${first}','3@test.com',array['${a}','${b}']::uuid[],'new',array[null,now()+interval '2 days'])`,
+  );
+  await as(3);
+  assert.equal(await count("albums"), 0);
+  assert.equal(await count("album_grants"), 0);
+  assert.equal(await count("my_album_access() where valid_until is null"), 1);
+  assert.equal(
+    await count("my_album_access() where valid_until is not null"),
+    1,
+  );
+  await db.exec(
+    "insert into profiles(display_name,relationship) values('Pat','Cousin')",
+  );
+  await accept();
+  assert.equal(await count("albums"), 2);
+  assert.equal(await count("album_grants"), 2);
+  assert.equal(await count("photos"), 1);
+  assert.equal(await count("comments"), 0);
+  assert.equal(await count("family_whitelist"), 0);
+  await assert.rejects(
+    db.exec(
+      `insert into comments(family_id,photo_id,body) values('${first}','${uid(1)}','No')`,
+    ),
+  );
+  await assert.rejects(invite([a], "contributor", "2@test.com"));
+  await assert.rejects(db.exec("select create_space('Unsupported')"));
+  await assert.rejects(db.exec("delete from album_grants"));
+  await db.exec("delete from albums;delete from photos");
+  assert.equal(await count("albums"), 2);
+  assert.equal(await count("photos"), 1);
+  await assert.rejects(publish(c, 3, 3), /Album access/);
+  await publish(a, 3, 3);
+  await publish(b, 3, 4);
+  await as(3);
+  await db.exec(
+    `update photos set caption='Updated';delete from photos where album_id='${b}'`,
+  );
+  assert.equal(await count("photos where caption='Updated'"), 1);
+  assert.equal(await count("photos"), 2);
+  await db.exec(
+    `reset role;update album_grants set valid_until=now()-interval '1 minute' where album_id='${b}'`,
+  );
+  await as(3);
+  assert.equal(await count("albums"), 1);
+  await as(1);
+  await invite([b], "contributor");
+  await as(3);
+  assert.equal(await count("photos"), 0);
+  await assert.rejects(publish(a, 3, 5), /Album access/);
+  await as(1);
+  await invite([a, b], "contributor");
+  await publish(a, 3, 5);
+  await as(3);
+  await db.exec("delete from photos");
+  assert.equal(await count("photos"), 2);
+  await as(1);
+  await db.exec(
+    `delete from family_whitelist where family_id='${first}' and email='3@test.com'`,
+  );
+  await as(3);
+  assert.equal(await count("albums"), 0);
+  await as(1);
+  await db.exec(
+    `insert into family_whitelist(family_id,email,expires_at) values('${first}','3@test.com',now()+interval '1 day')`,
+  );
+  await as(3);
+  await accept();
+  assert.equal(await count("albums"), 4);
+  await as(1);
+  await invite([a], "member");
+  await as(3);
+  assert.equal(await count("albums"), 1);
+  await db.exec("delete from photos");
+  assert.equal(await count("photos"), 2);
+  await db.exec(
+    `reset role;update album_grants set valid_until=now()-interval '1 minute'`,
+  );
+  await as(3);
+  assert.equal(await count("my_spaces()"), 0);
+  assert.equal(await count("photos"), 0);
+  await as(1);
+  await invite([a], "contributor");
+  await as(1);
+  await db.exec(`delete from albums where id='${a}'`);
+  await as(3);
+  assert.equal(await count("my_spaces()"), 0);
+}
