@@ -115,7 +115,7 @@ export default function Storage({
             <button
               onClick={() =>
                 confirm(
-                  "Disconnect Drive? Full-size images and backups will pause. Existing files remain in Drive and thumbnails remain visible.",
+                  "Disconnect Drive? Full-size images and backups will pause. Existing files remain in Drive and saved previews and thumbnails remain visible, including through active guest links.",
                 ) && act("disconnect")
               }
             >

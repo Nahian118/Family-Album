@@ -13,6 +13,7 @@ import {
   BookOpen,
   ArrowLeft,
   Share2,
+  CloudUpload,
 } from "lucide-react";
 import {
   Family,
@@ -25,6 +26,7 @@ import {
 import { zipParts, pictures } from "../lib/export";
 import { MemoryFields, type Draft } from "./MemoryFields";
 import { dayLabel, memoryDay } from "../lib/memory";
+import { CachedPhoto, PhotoCache } from "./PhotoCache";
 import Storage from "./Storage";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
@@ -84,9 +86,20 @@ function Modal({
     </dialog>
   );
 }
-function MemoryImage({ photo }: { photo: Photo }) {
+function MemoryImage({
+  photo,
+  cache,
+  next,
+}: {
+  photo: Photo;
+  cache: PhotoCache;
+  next?: string;
+}) {
   const [state, setState] = useState("loading");
   const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (state === "ready" && next) cache.warm(next);
+  }, [state, next, cache]);
   useEffect(() => {
     const image = document.getElementById(
       "thumb-" + photo.id,
@@ -117,18 +130,15 @@ function MemoryImage({ photo }: { photo: Photo }) {
             role="status"
             className="absolute top-3 text-white bg-black/60 rounded px-2 py-1"
           >
-            {state === "error"
-              ? "Full photo unavailable"
-              : "Loading full photo…"}
+            {state === "error" ? "Preview unavailable" : "Loading preview…"}
           </span>
         </>
       )}
-      <img
-        src={url(photo)}
-        alt={photo.caption || "Family photo"}
-        className={state === "ready" ? "" : "invisible"}
-        onLoad={() => setState("ready")}
-        onError={() => setState("error")}
+      <CachedPhoto
+        photo={photo}
+        cache={cache}
+        ready={() => setState("ready")}
+        failed={() => setState("error")}
       />
     </>
   );
@@ -158,6 +168,8 @@ export default function Album() {
     view(photos[(index + by + photos.length) % photos.length].id);
   };
   const family = data?.current?.id || "";
+  const cache = useRef(new PhotoCache()).current;
+  useEffect(() => () => cache.clear(), [family, cache]);
   const [shared, setShared] = useState(false);
   const [resume, nextPart] = useState<(() => Promise<void>) | null>(null);
   const [navigating, loadingAlbum] = useState(false);
@@ -782,14 +794,20 @@ export default function Album() {
           (data.drive.failed ||
             !data.drive.backed ||
             Date.parse(data.drive.backed) < Date.now() - 36 * 3600000) && (
-            <div role="status" className="storage-card mt-4">
+            <div role="status" className="backup-notice">
+              <CloudUpload size={21} aria-hidden />
               <p>
                 {data.drive.failed
                   ? "The last backup failed. Check Drive and retry."
                   : data.drive.backed
                     ? "No recent backup. Check your Drive connection."
-                    : "No metadata backup yet. Open Storage & recovery to save one."}
+                    : "No metadata backup yet."}
               </p>
+              <button onClick={() => open("storage")}>
+                {data.drive.failed || data.drive.backed
+                  ? "Check storage"
+                  : "Set up backup"}
+              </button>
             </div>
           )}
         {!data.drive?.connected && (
@@ -904,13 +922,7 @@ export default function Album() {
                   view(p.id);
                 }}
               >
-                <img
-                  id={"thumb-" + p.id}
-                  loading={i < 4 ? "eager" : "lazy"}
-                  decoding="async"
-                  src={url(p) + "&thumb"}
-                  alt={p.caption || "Family photo"}
-                />
+                <CachedPhoto photo={p} cache={cache} thumb eager={i < 4} />
                 <span>
                   {dayLabel(memoryDay(p), !p.memory_date && !p.taken_at)}
                 </span>
@@ -1125,7 +1137,12 @@ export default function Album() {
               <ArrowLeft />
               Back
             </button>
-            <MemoryImage key={photo.id} photo={photo} />
+            <MemoryImage
+              key={photo.id}
+              photo={photo}
+              cache={cache}
+              next={photos[index + 1]?.id}
+            />
             {photos.length > 1 && (
               <>
                 <button

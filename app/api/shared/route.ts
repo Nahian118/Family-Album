@@ -3,8 +3,7 @@ import { budget } from "../../../lib/budget";
 import { authorizeLink, unlock, uuid } from "../../../lib/share";
 import { service } from "../../../lib/server";
 
-import { driveRow, connectDrive } from "../../../lib/drive";
-import sharp from "sharp";
+import { preview } from "../../../lib/preview";
 
 export const dynamic = "force-dynamic";
 const headers = {
@@ -104,38 +103,8 @@ export async function GET(req: Request) {
           })
         : missing();
     }
-    // Never fetch the private original. Bound the public preview and strip any
-    // metadata even if the owner has since edited the processed Drive file.
-    const row = await driveRow(entry.family_id);
-    let source: Blob | null = null;
-    if (row) {
-      const { data: ref, error } = await db
-        .from("drive_files")
-        .select("shared_copy")
-        .eq("drive_id", row.id)
-        .eq("photo_id", photo)
-        .maybeSingle();
-      if (error) throw error;
-      if (ref)
-        source = await (
-          await (await connectDrive(row, true)).read(ref.shared_copy)
-        ).blob();
-    }
-    if (!source) source = (await storage.download(photo + "/full.jpg")).data;
-    if (!source || source.size > 52_428_800) return missing();
-    const preview = await sharp(Buffer.from(await source.arrayBuffer()), {
-      limitInputPixels: 60_000_000,
-    })
-      .autoOrient()
-      .resize({
-        width: 1920,
-        height: 1920,
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .jpeg({ quality: 88 })
-      .toBuffer();
-    return new Response(new Uint8Array(preview), {
+    const image = await preview(entry.family_id, photo);
+    return new Response(image, {
       headers: {
         ...headers,
         "Content-Type": "image/jpeg",

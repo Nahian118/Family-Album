@@ -29,14 +29,16 @@ export default function Privacy() {
       </p>
       <h2>Processing and storage</h2>
       <p>
-        Vercel runs the app. Supabase stores records, thumbnails and any older
-        photos saved there. Larger uploads pass through private temporary
-        storage. The app removes the temporary file after retrieval. A daily
-        task checks for abandoned uploads older than two hours. These can remain
-        for about 26 hours or longer if a job is delayed or fails. Technical
-        logs and short-lived request counters help us diagnose failures and
-        limit abuse. We do not sell Google data or use it for advertising. Our
-        use of Google API data follows the{" "}
+        Vercel runs the app. Supabase stores records, private thumbnails,
+        screen-sized previews and any older photos saved there. Previews can
+        still be viewed after Drive is disconnected, including through active
+        guest links. Stop sharing to revoke those links. Larger uploads pass
+        through private temporary storage. The app removes the temporary file
+        after retrieval. A daily task checks for abandoned uploads older than
+        two hours. These can remain for about 26 hours or longer if a job is
+        delayed or fails. Technical logs and short-lived request counters help
+        us diagnose failures and limit abuse. We do not sell Google data or use
+        it for advertising. Our use of Google API data follows the{" "}
         <a href="https://developers.google.com/terms/api-services-user-data-policy">
           Google API Services User Data Policy
         </a>

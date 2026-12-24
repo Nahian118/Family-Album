@@ -58,11 +58,20 @@ function PictureView({
 }) {
   const [attempt, retry] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
+  const [thumbnail, showThumbnail] = useState("");
   const [src, setSrc] = useState(""),
     [failed, warn] = useState(false);
   useEffect(() => {
     setSrc("");
     warn(false);
+    if (large)
+      showThumbnail(
+        (
+          document.getElementById(
+            "guest-" + photo.id,
+          ) as HTMLImageElement | null
+        )?.src || "",
+      );
     let href = "";
     const abort = new AbortController();
     async function load() {
@@ -91,7 +100,8 @@ function PictureView({
       },
       { rootMargin: "300px" },
     );
-    observer.observe(frame.current!);
+    if (large) void load();
+    else observer.observe(frame.current!);
     return () => {
       abort.abort();
       observer.disconnect();
@@ -108,6 +118,7 @@ function PictureView({
       ) : src ? (
         <>
           <img
+            id={large ? undefined : "guest-" + photo.id}
             src={src}
             alt={photo.caption || "Album photo"}
             draggable={false}
@@ -125,7 +136,10 @@ function PictureView({
           )}
         </>
       ) : (
-        <small>Loading…</small>
+        <>
+          {large && thumbnail && <img alt="" src={thumbnail} />}
+          <small>Loading…</small>
+        </>
       )}
     </div>
   );

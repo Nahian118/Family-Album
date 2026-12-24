@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState } from "react";
+import type { Photo } from "../lib/types";
+
+// Keep only a short, bounded history in this mounted family album.
+// No persistent cache, signed links or Drive credentials in the browser.
+export class PhotoCache {
+  private entries = new Map<string, { expires: number; blob: Promise<Blob> }>();
+  clear() {
+    this.entries.clear();
+  }
+  read(id: string, thumb: boolean) {
+    const url = "/api?photo=" + id + (thumb ? "&thumb" : "&view");
+    const now = Date.now(),
+      hit = this.entries.get(url);
+    if (hit && hit.expires > now) return hit.blob;
+    const blob = fetch(url, { cache: "no-store", redirect: "error" }).then(
+      async (response) => {
+        if (
+          !response.ok ||
+          !response.headers.get("content-type")?.startsWith("image/")
+        )
+          throw Error("Photo unavailable");
+        return response.blob();
+      },
+    );
+    blob.catch(() => {
+      if (this.entries.get(url)?.blob === blob) this.entries.delete(url);
+    });
+    for (const [key, item] of this.entries)
+      if (item.expires <= now) this.entries.delete(key);
+    this.entries.set(url, { expires: now + 60000, blob });
+    const keys = [...this.entries.keys()].filter((k) =>
+      k.endsWith(thumb ? "&thumb" : "&view"),
+    );
+    if (keys.length > (thumb ? 60 : 5)) this.entries.delete(keys[0]);
+    return blob;
+  }
+  warm(id: string) {
+    const net = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
+    if (document.hidden || net?.saveData || net?.effectiveType?.includes("2g"))
+      return;
+    void this.read(id, false).catch(() => {});
+  }
+}
+export function CachedPhoto({
+  photo,
+  cache,
+  thumb = false,
+  eager = false,
+  ready,
+  failed,
+}: {
+  photo: Photo;
+  cache: PhotoCache;
+  thumb?: boolean;
+  eager?: boolean;
+  ready?: () => void;
+  failed?: () => void;
+}) {
+  const ref = useRef<HTMLImageElement>(null);
+  const [src, show] = useState("");
+  const [error, warn] = useState(false);
+  useEffect(() => {
+    let active = true,
+      href = "";
+    async function load() {
+      try {
+        const blob = await cache.read(photo.id, thumb);
+        if (active) {
+          href = URL.createObjectURL(blob);
+          show(href);
+        }
+      } catch {
+        if (active) warn(true);
+      }
+    }
+    let observer: IntersectionObserver | undefined;
+    if (eager || !thumb) void load();
+    else {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            observer?.disconnect();
+            void load();
+          }
+        },
+        { rootMargin: "400px" },
+      );
+      observer.observe(ref.current!);
+    }
+    return () => {
+      active = false;
+      observer?.disconnect();
+      if (href) URL.revokeObjectURL(href);
+    };
+  }, [cache, photo.id, thumb, eager]);
+  useEffect(() => {
+    if (error) failed?.();
+  }, [error, failed]);
+  if (error && thumb) return <small>Photo unavailable</small>;
+  return (
+    <img
+      ref={ref}
+      id={thumb ? "thumb-" + photo.id : undefined}
+      className={src ? "" : "invisible"}
+      decoding="async"
+      alt={photo.caption || "Family photo"}
+      src={src || undefined}
+      onLoad={ready}
+      onError={() => warn(true)}
+    />
+  );
+}

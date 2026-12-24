@@ -63,6 +63,10 @@ async function check() {
         await page.evaluate(() => document.body.scrollWidth <= innerWidth),
       );
     }
+    assert.equal(
+      (await page.request.post(origin + "/api/backup")).status(),
+      401,
+    );
     console.log("Login, API gate and public pages passed");
     // Render only the static application shell inside this test browser.
     // No app route, credentials, or live family records are involved.
@@ -105,6 +109,7 @@ async function check() {
       ]);
       return route.fulfill({ json: {} });
     });
+    const viewerRequests = [];
     let slow = true,
       locked = false;
     await page.route(origin + "/api**", async (route) => {
@@ -177,8 +182,10 @@ async function check() {
         return route.fulfill({
           json: { albums: data.albums, photos: data.photos, files: [] },
         });
-      if (request.url().includes("photo="))
+      if (request.url().includes("photo=")) {
+        if (request.url().includes("&view")) viewerRequests.push(request.url());
         return route.fulfill({ path: "public/cover.webp" });
+      }
       const offset = Number(new URL(request.url()).searchParams.get("offset"));
       return route.fulfill({
         json: {
@@ -192,6 +199,33 @@ async function check() {
     await page.getByPlaceholder("Uncle Rahim").fill("Sara");
     await page.getByPlaceholder("Uncle", { exact: true }).fill("Cousin");
     await page.getByText("Open album").click();
+    const banner = page.locator(".backup-notice");
+    await banner.waitFor();
+    for (const width of [1366, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const [box, text, action] = await Promise.all([
+        banner.boundingBox(),
+        banner.locator("p").boundingBox(),
+        banner.locator("button").boundingBox(),
+      ]);
+      assert.ok(
+        text.x >= box.x + 14 &&
+          action.x + action.width <= box.x + box.width - 12,
+      );
+      if (width > 540)
+        assert.ok(
+          Math.abs(text.y + text.height / 2 - action.y - action.height / 2) < 2,
+        );
+      else
+        assert.ok(
+          Math.abs(text.x - action.x) < 2 &&
+            action.y >= text.y + text.height - 1,
+        );
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await banner.getByText("Set up backup").click();
+    await page.getByText("Back up metadata to Drive").waitFor();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
     await page.getByText("Share album").click();
     await page.getByText("Enable anyone with the link").click();
@@ -226,7 +260,20 @@ async function check() {
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
     console.log("Sharing, guest slideshow and revocation passed");
     await page.locator(".print").first().click();
+    await page.locator("dialog .viewer img").waitFor();
     await page.getByLabel("Next photo").click();
+    await page.locator("dialog .viewer img").waitFor();
+    await page.getByLabel("Previous photo").click();
+    await page.locator("dialog .viewer img").waitFor();
+    await page.getByLabel("Next photo").click();
+    assert.equal(
+      viewerRequests.filter((url) => url.includes("photo=1&view")).length,
+      1,
+    );
+    assert.equal(
+      viewerRequests.filter((url) => url.includes("photo=2&view")).length,
+      1,
+    );
     await page.getByText("2 / 2").waitFor();
     await page.getByText("Edit memory").click();
     await page
@@ -314,13 +361,11 @@ async function check() {
     data.memoryDates = false;
     await page.goto(origin + "/");
     await page.getByRole("button", { name: "Add Photos" }).first().click();
-    await page
-      .locator("[type=file]")
-      .setInputFiles({
-        name: "legacy.webp",
-        mimeType: "image/webp",
-        buffer: fs.readFileSync("public/cover.webp"),
-      });
+    await page.locator("[type=file]").setInputFiles({
+      name: "legacy.webp",
+      mimeType: "image/webp",
+      buffer: fs.readFileSync("public/cover.webp"),
+    });
     await page.getByLabel("Write a memory").waitFor();
     assert.equal(await page.getByLabel("Memory date").count(), 0);
     assert.deepEqual(errors, []);

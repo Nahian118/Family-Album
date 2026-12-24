@@ -14,6 +14,8 @@ test("private album QR links scope the gallery and every image, and stop working
     photo = randomUUID(),
     family = randomUUID();
   process.env.DRIVE_KEY = Buffer.alloc(32, 3).toString("base64");
+  let screen: Uint8Array | undefined,
+    fullReads = 0;
   const files = new Map<string, any>();
   let cutoff = "";
   const jpg = await sharp({
@@ -49,6 +51,13 @@ test("private album QR links scope the gallery and every image, and stop working
       }
       if (path.endsWith("/photos")) {
         cutoff = params.get("created_at") || "";
+        if (
+          !params.has("album_id") &&
+          params.get("id") === "eq." + photo &&
+          params.get("family_id") === "eq." + family &&
+          params.get("select") === "id"
+        )
+          return Response.json([{ id: photo }]);
         assert.equal(params.get("album_id"), "eq." + a);
         assert.equal(params.get("family_id"), "eq." + family);
         if (params.has("id"))
@@ -66,8 +75,19 @@ test("private album QR links scope the gallery and every image, and stop working
         ]);
       }
       if (path.endsWith("/drives")) return Response.json([]);
-      if (path.endsWith(photo + "/full.jpg"))
+      if (path.endsWith(photo + "/view.jpg")) {
+        if (req.method === "POST") {
+          screen = new Uint8Array(await req.arrayBuffer());
+          return Response.json({ Key: path });
+        }
+        return screen
+          ? new Response(new Uint8Array(screen))
+          : Response.json({ error: "missing" }, { status: 404 });
+      }
+      if (path.endsWith(photo + "/full.jpg")) {
+        fullReads++;
         return new Response(new Uint8Array(jpg));
+      }
       if (path.endsWith(photo + "/thumb.webp"))
         return new Response(new Uint8Array(png));
       throw Error("Unexpected request " + path);
@@ -111,6 +131,9 @@ test("private album QR links scope the gallery and every image, and stop working
   const info = await sharp(Buffer.from(await full.arrayBuffer())).metadata();
   assert.equal(info.width, 1920);
   assert.equal(info.exif, undefined);
+  assert.ok(screen?.length);
+  assert.equal((await open(token, image)).status, 200);
+  assert.equal(fullReads, 1);
   assert.equal((await open(token, image + "&download")).status, 404);
   assert.equal(cutoff, "lte." + files.get(a).created_at);
   const next = new URL((await manageShare(a, "replaceShare")).url!).hash.slice(

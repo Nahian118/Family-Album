@@ -1,4 +1,5 @@
 import { service } from "./server";
+import { viewPath } from "./preview";
 import { backup } from "./archive";
 import type { Drive } from "./drive";
 export async function clean() {
@@ -13,7 +14,13 @@ export async function clean() {
     const ids = data.map((r) => r.id);
     const removed = await db.storage
       .from("family-photos")
-      .remove(ids.flatMap((id) => [id + "/full.jpg", id + "/thumb.webp"]));
+      .remove(
+        ids.flatMap((id) => [
+          id + "/full.jpg",
+          id + "/thumb.webp",
+          viewPath(id),
+        ]),
+      );
     if (removed.error) throw removed.error;
     const cleared = await db.from("photo_cleanup").delete().in("id", ids);
     if (cleared.error) throw cleared.error;

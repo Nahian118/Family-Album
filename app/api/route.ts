@@ -1,6 +1,7 @@
 import { backup, list, manifest, migrateOne } from "../../lib/archive";
 import { driveRow, connectDrive, drainDrive } from "../../lib/drive";
 import { session, service } from "../../lib/server";
+import { preview, screenCopy, saveScreen, viewPath } from "../../lib/preview";
 import { validDay } from "../../lib/memory";
 import { access } from "../../lib/access";
 import { clean } from "../../lib/maintenance";
@@ -62,6 +63,20 @@ async function read(req: Request) {
       return new Response(preview, {
         headers: {
           "Content-Type": "image/webp",
+          "Cache-Control": "private, no-store",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        },
+      });
+    }
+    if (
+      params.has("view") &&
+      !params.has("download") &&
+      !params.has("original")
+    ) {
+      const image = await preview(data.family_id, data.id);
+      return new Response(image, {
+        headers: {
+          "Content-Type": "image/jpeg",
           "Cache-Control": "private, no-store",
           "Cross-Origin-Resource-Policy": "same-origin",
         },
@@ -575,9 +590,12 @@ async function write(req: Request) {
       file.type,
       photo.full,
     );
-    const b = await storage.upload(thumb, photo.thumb, {
-      contentType: "image/webp",
-    });
+    const [b] = await Promise.all([
+      storage.upload(thumb, photo.thumb, { contentType: "image/webp" }),
+      screenCopy(photo.full)
+        .then((bytes) => saveScreen(key, bytes))
+        .catch(() => console.warn("Screen copy deferred")),
+    ]);
     if (!b.error && (await db.rpc("space_role", { space })).data) {
       const { error } = await admin.rpc(
         written ? "publish_dated_memory" : "publish_memory",
@@ -597,7 +615,7 @@ async function write(req: Request) {
       );
       if (!error) return json(true);
     }
-    await storage.remove([thumb]);
+    await storage.remove([thumb, viewPath(key)]);
     await files.trash(pair.original);
     await files.trash(pair.shared_copy);
     return fail("Upload failed. Check your access and try again.");

@@ -175,6 +175,39 @@ dialog > .emblem {
   color: #963821;
   padding: 14px 0;
 }
+.backup-notice[role="status"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  margin-top: 16px;
+  padding: 10px 18px;
+  color: #8a432c;
+  background: #f4ede4;
+  border: 1px solid #e4d6c6;
+  border-radius: 12px;
+}
+.backup-notice p {
+  color: #584636;
+  line-height: 1.45;
+}
+.backup-notice button {
+  padding: 8px 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 540px) {
+  .backup-notice[role="status"] {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 14px 16px 8px;
+    column-gap: 10px;
+  }
+  .backup-notice button {
+    grid-column: 2;
+    justify-self: start;
+    padding: 5px 0 6px;
+  }
+}
 .wrap {
   width: min(1400px, 92%);
   margin: auto;
