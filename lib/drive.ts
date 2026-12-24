@@ -79,9 +79,12 @@ export async function connectDrive(row: Drive | null) {
 const base = "https://www.googleapis.com/drive/v3/";
 const uploadBase = "https://www.googleapis.com/upload/drive/v3/files";
 const folderType = "application/vnd.google-apps.folder";
-const fields = "id,name,shared,ownedByMe,trashed,mimeType,parents";
+const fields =
+  "id,name,shared,ownedByMe,trashed,mimeType,parents,appProperties";
+const containerTag = "family-albums-v1";
 function safeId(id: string) {
-  if (!/^[\w-]+$/.test(id)) throw Error("Invalid Drive ID");
+  if (typeof id !== "string" || !/^[\w-]+$/.test(id))
+    throw Error("Invalid Drive ID");
   return id;
 }
 export class Files {
@@ -113,23 +116,46 @@ export class Files {
       throw Error("Choose an unshared folder in My Drive");
     return info;
   }
-  async folder(name: string, parent?: string, tag?: string) {
-    if (parent) await this.check(parent);
-    if (parent && tag) {
-      const q =
-        "'" +
-        safeId(parent) +
-        "' in parents and trashed=false and appProperties has { key='album' and value='" +
-        safeId(tag) +
-        "' }";
-      const list = await (
-        await this.request(
-          "files?" + new URLSearchParams({ q, fields: "files(id)" }),
-        )
-      ).json();
-      if (list.files.length)
-        return (await this.check(list.files[0].id)).id as string;
-    }
+  private async findFolder(
+    property: "collection" | "archive" | "album",
+    value: string,
+    parent?: string,
+  ) {
+    const q = [
+      "mimeType = '" + folderType + "'",
+      "'me' in owners",
+      "trashed = false",
+      "appProperties has { key='" +
+        property +
+        "' and value='" +
+        safeId(value) +
+        "' }",
+      ...(parent ? ["'" + safeId(parent) + "' in parents"] : []),
+    ].join(" and ");
+    const params = new URLSearchParams({
+      q,
+      spaces: "drive",
+      fields: "nextPageToken,files(id)",
+      orderBy: "createdTime",
+      pageSize: "2",
+    });
+    do {
+      const list = await (await this.request("files?" + params)).json();
+      if (list.files.length) {
+        const folder = await this.check(list.files[0].id);
+        if (parent && !folder.parents?.includes(parent))
+          throw Error("Drive folder moved");
+        return safeId(folder.id);
+      }
+      if (!list.nextPageToken) return null;
+      params.set("pageToken", list.nextPageToken);
+    } while (true);
+  }
+  private async createFolder(
+    name: string,
+    parent: string,
+    appProperties: Record<string, string>,
+  ) {
     const result = await (
       await this.request("files?fields=id", {
         method: "POST",
@@ -137,28 +163,76 @@ export class Files {
         body: JSON.stringify({
           name,
           mimeType: folderType,
-          parents: parent ? [parent] : undefined,
-          appProperties: tag ? { album: tag } : undefined,
+          parents: [safeId(parent)],
+          appProperties,
         }),
       })
     ).json();
-    return result.id as string;
+    return safeId(result.id);
+  }
+  // Only the app container can be created directly in My Drive. Look it up by
+  // private tag so renaming or moving it does not split the archive.
+  async archive(name: string, connection: string) {
+    safeId(connection);
+    const parent =
+      (await this.findFolder("collection", containerTag)) ??
+      (await this.createFolder("Family Albums", "root", {
+        collection: containerTag,
+      }));
+    await this.check(parent);
+    return (
+      (await this.findFolder("archive", connection, parent)) ??
+      this.createFolder(name, parent, { archive: connection })
+    );
+  }
+  async folder(name: string, parent: string, tag: string) {
+    if (!parent || parent === "root")
+      throw Error("A family folder is required");
+    const family = await this.check(parent);
+    if (family.appProperties?.archive) {
+      const container = await this.check(family.parents?.[0]);
+      if (container.appProperties?.collection !== containerTag)
+        throw Error("Restore the family folder inside Family Albums");
+    }
+    return (
+      (await this.findFolder("album", tag, parent)) ??
+      this.createFolder(name, parent, { album: tag })
+    );
   }
   async move(root: string, parent: string) {
-    const current = await this.check(root);
-    await this.check(parent);
+    const family = await this.check(root);
+    // Older installations stored one family folder without a container.
+    // Never move an unmarked parent that might hold unrelated user files.
+    const current = family.appProperties?.archive
+      ? await this.check(family.parents?.[0])
+      : family;
+    if (
+      family.appProperties?.archive &&
+      current.appProperties?.collection !== containerTag
+    )
+      throw Error("Archive parent changed");
+    const destination = await this.check(parent);
+    if (
+      current.id === parent ||
+      destination.appProperties?.album ||
+      destination.appProperties?.archive ||
+      destination.appProperties?.collection
+    )
+      throw Error("Choose a folder outside the archive");
+    if (current.parents?.includes(parent)) return;
     const params = new URLSearchParams({
       addParents: parent,
       removeParents: current.parents.join(","),
       fields: "id",
     });
-    await this.request("files/" + safeId(root) + "?" + params, {
+    await this.request("files/" + safeId(current.id) + "?" + params, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
   }
   async upload(parent: string, name: string, type: string, bytes: Buffer) {
+    if (safeId(parent) === "root") throw Error("A photo folder is required");
     if (bytes.length > 5_000_000) {
       const session = await this.request(
         "?uploadType=resumable&fields=id,md5Checksum",

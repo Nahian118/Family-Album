@@ -86,7 +86,7 @@ export default function Storage({
         {drive.connected && (
           <>
             <a className="outline" href={"/choose?family=" + space.id}>
-              Change folder
+              Move archive
             </a>
             <button
               onClick={() =>
@@ -101,8 +101,10 @@ export default function Storage({
         )}
       </div>
       <p>
-        Keep this folder private. Originals may contain GPS coordinates.
-        Relatives see processed copies through the album.
+        New family spaces use one private Family Albums folder per Drive
+        account. Each album gets a subfolder with its first upload. Originals
+        may contain GPS coordinates. Relatives see processed copies through the
+        album.
       </p>
       {drive.connected && (
         <>

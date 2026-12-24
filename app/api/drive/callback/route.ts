@@ -52,10 +52,11 @@ export async function GET(req: NextRequest) {
       .select("name")
       .eq("id", space)
       .single();
-    const folder = row?.folder || family!.name + " – Family Album";
-    const root = row?.root || (await files.folder(folder));
-    await files.check(root);
     const id = row?.id || crypto.randomUUID();
+    if (!family) throw Error("Family unavailable");
+    const folder = row?.folder || family.name;
+    const root = row?.root || (await files.archive(folder, id));
+    await files.check(root);
     const values = {
       root,
       folder,

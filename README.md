@@ -59,7 +59,8 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
 4. Add the Drive account as a test user during development. Before relying on automatic backups, configure production OAuth publishing for your intended audience. External testing-mode grants with Drive scopes [expire after seven days](https://developers.google.com/identity/protocols/oauth2).
-5. Restart the server. Sign in as owner, complete your profile and choose **Storage & recovery → Connect Google Drive**. A private folder is created in My Drive. Use Change folder to move it under an unshared folder you own. Select the same account in Picker. This moves the app folder without importing unrelated files. Keep the folder and all files private in Google Drive. Anyone you share them with outside the app can bypass album permissions.
+5. Restart the server. Sign in as owner, complete your profile and choose **Storage & recovery → Connect Google Drive**. The app creates one private **Family Albums** folder per Drive account. Each family space has a separate folder inside it. Album folders appear on the first upload. Metadata snapshots go into that family's Backups folder. The app finds its folders using private tags, so unrelated folders with the same name stay untouched.
+6. **Move archive** moves the entire Family Albums folder, including all spaces inside it. Choose an unshared folder you own using the same account in Picker. Older standalone family folders retain their saved locations and move individually. Keep these folders private in Google Drive. Anyone you share them with outside the app can bypass album permissions.
 
 ## Families and permissions
 

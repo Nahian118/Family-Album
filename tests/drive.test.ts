@@ -3,6 +3,111 @@ import test from "node:test";
 import { createHash, randomBytes } from "node:crypto";
 import { Files, seal, unseal } from "../lib/drive";
 
+test("one private Drive container holds separate families, their albums and backups", async (t) => {
+  type Folder = {
+    id: string;
+    name: string;
+    parents: string[];
+    shared?: boolean;
+    trashed?: boolean;
+    appProperties: Record<string, string>;
+  };
+  const folders = new Map<string, Folder>();
+  const created: Folder[] = [];
+  folders.set("private", {
+    id: "private",
+    name: "Keepsakes",
+    parents: ["root"],
+    appProperties: {},
+  });
+  folders.set("unrelated", {
+    id: "unrelated",
+    name: "Family Albums",
+    parents: ["root"],
+    appProperties: {},
+  });
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: string, init: RequestInit) => {
+      const url = new URL(input);
+      assert.equal(url.hostname, "www.googleapis.com");
+      const params = url.searchParams;
+      const id = url.pathname.split("/").at(-1)!;
+      if (init.method === "POST") {
+        const item = {
+          ...JSON.parse(String(init.body)),
+          id: "f" + created.length,
+        };
+        assert.equal(item.parents.length, 1);
+        created.push(item);
+        folders.set(item.id, item);
+        return Response.json({ id: item.id });
+      }
+      if (params.has("q")) {
+        const q = params.get("q")!;
+        const [, prop, value] = q.match(/key='(\w+)' and value='([\w-]+)'/)!;
+        const parent = q.match(/'([\w-]+)' in parents/)?.[1];
+        return Response.json({
+          files: [...folders.values()].filter(
+            (f) =>
+              !f.trashed &&
+              f.appProperties[prop] === value &&
+              (!parent || f.parents[0] === parent),
+          ),
+        });
+      }
+      const folder = folders.get(id);
+      if (!folder) return new Response(null, { status: 404 });
+      if (init.method === "PATCH") {
+        assert.equal(params.get("removeParents"), folder.parents[0]);
+        folder.parents = [params.get("addParents")!];
+      }
+      return Response.json({
+        ...folder,
+        ownedByMe: true,
+        mimeType: "application/vnd.google-apps.folder",
+      });
+    },
+  );
+  const drive = new Files("owner");
+  const first = await drive.archive("Our family", "first");
+  const second = await new Files("reconnected").archive(
+    "Extended family",
+    "second",
+  );
+  assert.equal(await drive.archive("Our family", "first"), first);
+  const top = created.filter((f) => f.parents[0] === "root");
+  assert.equal(top.length, 1);
+  assert.equal(top[0].name, "Family Albums");
+  assert.deepEqual(
+    [first, second].map((id) => folders.get(id)?.parents[0]),
+    [top[0].id, top[0].id],
+  );
+  const eid = await drive.folder("Eid", first, "eid");
+  assert.equal(await drive.folder("Eid", first, "eid"), eid);
+  const otherEid = await drive.folder("Eid", second, "other-eid");
+  const backups = await drive.folder("Backups", first, "backups");
+  assert.deepEqual(
+    [eid, otherEid, backups].map((id) => folders.get(id)?.parents[0]),
+    [first, second, first],
+  );
+  await drive.move(first, "private");
+  assert.deepEqual(top[0].parents, ["private"]);
+  top[0].name = "Renamed in Drive";
+  const third = await drive.archive("Third", "third");
+  assert.deepEqual(folders.get(third)?.parents, [top[0].id]);
+  const before = created.length;
+  await assert.rejects(drive.folder("Lost", "", "lost"));
+  await assert.rejects(drive.folder("Lost", "root", "lost"));
+  await assert.rejects(drive.folder("Lost", "missing", "lost"));
+  await assert.rejects(drive.move(first, otherEid));
+  top[0].shared = true;
+  await assert.rejects(drive.archive("New", "new"));
+  await assert.rejects(drive.folder("Lost", first, "lost"));
+  assert.equal(created.length, before);
+});
+
 test("Drive credential isolation", () => {
   process.env.DRIVE_KEY = randomBytes(32).toString("base64");
   const value = seal("refresh-example", "drive-a");
@@ -46,11 +151,11 @@ test("Drive API adapter enforces private folders and verifies uploaded bytes", a
   });
   await assert.rejects(files.check("shared"));
   assert.equal(
-    await files.upload("root", "large.jpg", "image/jpeg", photo),
+    await files.upload("album", "large.jpg", "image/jpeg", photo),
     "large",
   );
   await assert.rejects(
-    files.upload("root", "small.jpg", "image/jpeg", Buffer.from("nice photo")),
+    files.upload("album", "small.jpg", "image/jpeg", Buffer.from("nice photo")),
   );
   assert.ok(trash);
 });

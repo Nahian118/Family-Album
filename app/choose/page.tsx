@@ -34,7 +34,7 @@ export default function Choose() {
             if (message.action !== p.Action.PICKED) return;
             if (
               !confirm(
-                "Move the family archive into this folder? Keep it private to protect original files.",
+                "Move the entire Family Albums folder, including other family spaces on this Drive, into this private folder?",
               )
             )
               return;
@@ -63,9 +63,10 @@ export default function Choose() {
       <Emblem />
       <h1>Move your archive</h1>
       <p>
-        Choose a private parent folder in My Drive. The family folder and its
-        contents move together. Existing files in the destination stay outside
-        the album.
+        Choose a private folder outside the archive. This moves Family Albums
+        and all family spaces inside it together. Existing files in the
+        destination stay outside the album. Older standalone archives move
+        individually.
       </p>
       <Script
         src="https://accounts.google.com/gsi/client"
