@@ -159,3 +159,44 @@ test("Drive API adapter enforces private folders and verifies uploaded bytes", a
   );
   assert.ok(trash);
 });
+test("Drive move resumes after one file moved and rejects unrelated folders", async (t) => {
+  const files = new Files("test");
+  const parents: Record<string, string> = {
+    original: "old",
+    copy: "old",
+    other: "foreign",
+  };
+  const moved: string[] = [];
+  let blocked = true;
+  t.mock.method(files, "request", async (path: string, init?: RequestInit) => {
+    const url = new URL(path, "https://example.com/");
+    const id = url.pathname.split("/").at(-1)!;
+    if (id === "old" || id === "foreign")
+      return Response.json({
+        ownedByMe: true,
+        mimeType: "application/vnd.google-apps.folder",
+        appProperties: { album: "a" },
+        parents: [id === "old" ? "rootId" : "outside"],
+      });
+    if (init?.method === "PATCH") {
+      if (id === "copy" && blocked) throw Error("interrupted");
+      assert.equal(url.searchParams.get("removeParents"), parents[id]);
+      parents[id] = url.searchParams.get("addParents")!;
+      moved.push(id);
+    }
+    return Response.json({
+      ownedByMe: true,
+      mimeType: "image/jpeg",
+      parents: [parents[id]],
+    });
+  });
+  const run = async () => {
+    for (const id of ["original", "copy"])
+      await files.relocate(id, "rootId", "new");
+  };
+  await assert.rejects(run(), /interrupted/);
+  blocked = false;
+  await run();
+  assert.deepEqual(moved, ["original", "copy"]);
+  await assert.rejects(files.relocate("other", "rootId", "new"), /outside/);
+});

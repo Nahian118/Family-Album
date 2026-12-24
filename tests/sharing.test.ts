@@ -17,7 +17,8 @@ test("private album QR links scope the gallery and every image, and stop working
   let screen: Uint8Array | undefined,
     fullReads = 0;
   const files = new Map<string, any>();
-  let cutoff = "";
+  let cutoff = "",
+    rotation = 0;
   const jpg = await sharp({
     create: { width: 2400, height: 1200, channels: 3, background: "#fff" },
   })
@@ -58,7 +59,7 @@ test("private album QR links scope the gallery and every image, and stop working
         );
       }
       if (path.endsWith("/photos")) {
-        cutoff = params.get("created_at") || "";
+        cutoff = params.get("album_added_at") || "";
         if (
           !params.has("album_id") &&
           params.get("id") === "eq." + photo &&
@@ -70,7 +71,7 @@ test("private album QR links scope the gallery and every image, and stop working
         assert.equal(params.get("family_id"), "eq." + family);
         if (params.has("id"))
           return Response.json(
-            params.get("id") === "eq." + photo ? [{ id: photo }] : [],
+            params.get("id") === "eq." + photo ? [{ id: photo, rotation }] : [],
           );
         return Response.json([
           {
@@ -142,6 +143,13 @@ test("private album QR links scope the gallery and every image, and stop working
   assert.ok(screen?.length);
   assert.equal((await open(token, image)).status, 200);
   assert.equal(fullReads, 1);
+  rotation = 90;
+  const rotated = await sharp(
+    Buffer.from(await (await open(token, image)).arrayBuffer()),
+  ).metadata();
+  assert.equal(rotated.height, info.width);
+  assert.equal(rotated.width, info.height);
+  rotation = 0;
   assert.equal((await open(token, image + "&download")).status, 404);
   assert.equal(cutoff, "lte." + files.get(a).created_at);
   const next = new URL((await manageShare(a, "replaceShare")).url!).hash.slice(

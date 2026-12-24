@@ -7,6 +7,8 @@ type Person = { display_name: string; relationship: string };
 export type Photo = {
   id: string;
   album_id: string;
+  rotation?: number;
+  drive_sync_pending?: boolean;
   contribution_id?: string | null;
   uploader_id: string;
   caption: string;

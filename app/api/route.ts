@@ -1,7 +1,14 @@
 import { backup, list, manifest, migrateOne } from "../../lib/archive";
 import { driveRow, connectDrive, drainDrive } from "../../lib/drive";
 import { session, service } from "../../lib/server";
-import { preview, screenCopy, saveScreen, viewPath } from "../../lib/preview";
+import { syncPhoto } from "../../lib/organize";
+import {
+  rotatedCopy,
+  preview,
+  screenCopy,
+  saveScreen,
+  viewPath,
+} from "../../lib/preview";
 import { validDay } from "../../lib/memory";
 import { access } from "../../lib/access";
 import { clean } from "../../lib/maintenance";
@@ -56,7 +63,7 @@ async function read(req: Request) {
     // identity and current membership in the photo's family in one query.
     const { data } = await db
       .from("photos")
-      .select("id,family_id")
+      .select("id,family_id,rotation")
       .eq("id", id)
       .maybeSingle();
     if (!data) return fail("Photo unavailable.", 404);
@@ -106,7 +113,9 @@ async function read(req: Request) {
         );
         const extension = original ? ref.mime.split("/")[1] : "jpg";
         return image(
-          response.body,
+          !original && data.rotation
+            ? await rotatedCopy(response, data.rotation)
+            : response.body,
           original ? ref.mime : "image/jpeg",
           original || download ? id + "." + extension : undefined,
         );
@@ -119,7 +128,9 @@ async function read(req: Request) {
     const file = await fetch(signed.signedUrl, { cache: "no-store" });
     if (!file.ok) return fail("Photo unavailable.", 404);
     return image(
-      file.body,
+      !original && data.rotation
+        ? await rotatedCopy(file, data.rotation)
+        : file.body,
       "image/jpeg",
       download ? "memory-" + id + ".jpg" : undefined,
     );
@@ -137,7 +148,7 @@ async function read(req: Request) {
     let query = db
       .from("photos")
       .select(
-        "id,album_id,uploader_id,contribution_id,caption,memory_date,taken_at,created_at,profiles(display_name,relationship)",
+        "id,album_id,uploader_id,contribution_id,rotation,drive_sync_pending,caption,memory_date,taken_at,created_at,profiles(display_name,relationship)",
         { count: "exact" },
       )
       .eq("family_id", space);
@@ -412,6 +423,54 @@ async function write(req: Request) {
     return fail("Album contributor access only.", 403);
   const owner = role === "owner",
     adminDb = service();
+  if (["rotatePhoto", "movePhoto", "syncPhoto"].includes(action)) {
+    if (!owner && role !== "admin") return fail("Admin access required.", 403);
+    if (!uuid.test(id)) return fail("Choose a photo.");
+    if (action === "rotatePhoto") {
+      const degrees = Number(field("degrees"));
+      if (![90, -90].includes(degrees)) return fail("Choose a quarter turn.");
+      const { data, error } = await db.rpc("rotate_photo", {
+        space,
+        photo: id,
+        degrees,
+      });
+      return error
+        ? fail("Could not rotate this photo. Refresh and try again.")
+        : json({ rotation: data });
+    }
+    if (action === "movePhoto") {
+      const source = field("source"),
+        destination = field("destination");
+      if (
+        !uuid.test(source) ||
+        !uuid.test(destination) ||
+        source === destination
+      )
+        return fail("Choose a different album.");
+      const { data, error } = await db.rpc("move_photo", {
+        space,
+        photo: id,
+        source,
+        destination,
+        allow_guests: field("guests") === "yes",
+      });
+      if (error)
+        return fail(
+          error.message === "Confirm guest access"
+            ? "The destination now has a guest link. Review and confirm the move again."
+            : error.message.includes("ownership transfer")
+              ? "Finish or cancel the ownership transfer first."
+              : "Could not move this photo. Refresh and check the destination.",
+        );
+      if (!data) return json({ pending: false });
+    }
+    try {
+      await syncPhoto(space, id);
+      return json({ pending: false });
+    } catch {
+      return json({ pending: true });
+    }
+  }
   if (
     [
       "audience",

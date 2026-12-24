@@ -99,12 +99,24 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
         expected,
       );
     await db.exec("reset role");
+    const legacy = uid(9);
+    await db.exec(
+      `insert into albums(title,family_id) select 'Legacy',id from families; insert into photos(id,family_id,album_id,uploader_id) select '${legacy}',family_id,id,'${uid(1)}' from albums limit 1`,
+    );
     await db.exec(readFileSync("supabase/migrations/004_memories.sql", "utf8"));
     await db.exec(
       readFileSync("supabase/migrations/005_album_contributors.sql", "utf8"),
     );
+    await db.exec(readFileSync("supabase/migrations/006_organize.sql", "utf8"));
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
+    assert.equal(
+      await count("photos where caption='' and album_added_at=created_at"),
+      1,
+    );
+    await db.exec(`select rotate_photo('${first}','${legacy}',90)`);
+    await assert.rejects(db.exec("update photos set caption=''"));
+    await db.exec(`delete from albums where title='Legacy'`);
     const second = (
       await db.query<{ id: string }>("select create_space('Other') as id")
     ).rows[0].id;
@@ -208,6 +220,34 @@ async function checkContributors(
   await db.exec(
     `insert into comments(family_id,photo_id,body) values('${first}','${uid(1)}','private')`,
   );
+  const rotate = (d: number) =>
+    db.exec(`select rotate_photo('${first}','${uid(1)}',${d})`);
+  const move = (from: string, to: string, guests = false) =>
+    db.exec(
+      `select move_photo('${first}','${uid(1)}','${from}','${to}',${guests})`,
+    );
+  await rotate(-90);
+  assert.equal(await count("photos where rotation=270"), 1);
+  await rotate(90);
+  await assert.rejects(rotate(45));
+  await assert.rejects(move(a, other));
+  await db.exec(
+    `reset role;insert into album_links(album_id,token,future) values('${b}','test',true)`,
+  );
+  await as(1);
+  await assert.rejects(move(a, b), /Confirm guest/);
+  await move(a, b, true);
+  assert.equal(
+    await count(`photos where album_id='${b}' and drive_sync_pending`),
+    1,
+  );
+  assert.equal(await count("comments"), 1);
+  await assert.rejects(move(b, a));
+  await db.exec("reset role;update photos set drive_sync_pending=false");
+  await as(1);
+  await move(b, a);
+  await db.exec("reset role;update photos set drive_sync_pending=false");
+  await as(1);
   await assert.rejects(invite([]));
   await assert.rejects(invite([a, other]));
   await assert.rejects(invite([a], "member", "1@test.com"));
@@ -231,6 +271,9 @@ async function checkContributors(
     "insert into profiles(display_name,relationship) values('Pat','Cousin')",
   );
   await accept();
+  await assert.rejects(rotate(90));
+  await assert.rejects(move(a, b, true));
+  await assert.rejects(db.exec("update photos set rotation=90"));
   assert.equal(await count("albums"), 2);
   assert.equal(await count("album_grants"), 2);
   assert.equal(await count("photos"), 1);
@@ -284,6 +327,8 @@ async function checkContributors(
   );
   await as(3);
   await accept();
+  await assert.rejects(rotate(90));
+  await assert.rejects(move(a, b, true));
   assert.equal(await count("albums"), 4);
   await as(1);
   await invite([a], "member");

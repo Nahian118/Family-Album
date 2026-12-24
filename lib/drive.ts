@@ -237,16 +237,38 @@ export class Files {
     )
       throw Error("Choose a folder outside the archive");
     if (current.parents?.includes(parent)) return;
+    await this.reparent(current.id, current.parents.join(","), parent);
+  }
+  private async reparent(id: string, from: string, parent: string) {
     const params = new URLSearchParams({
       addParents: parent,
-      removeParents: current.parents.join(","),
+      removeParents: from,
       fields: "id",
     });
-    await this.request("files/" + safeId(current.id) + "?" + params, {
+    await this.request("files/" + safeId(id) + "?" + params, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
+  }
+  async relocate(id: string, root: string, destination: string) {
+    const file = await (
+      await this.request("files/" + safeId(id) + "?fields=" + fields)
+    ).json();
+    if (
+      file.trashed ||
+      file.shared ||
+      !file.ownedByMe ||
+      file.parents?.length !== 1 ||
+      file.mimeType === folderType
+    )
+      throw Error("Check photo permissions in Drive");
+    const [from] = file.parents;
+    if (from === destination) return;
+    const source = await this.check(from);
+    if (!source.appProperties?.album || !source.parents?.includes(root))
+      throw Error("Photo is outside this family archive");
+    await this.reparent(id, from, destination);
   }
   async snapshots(parent: string, drive: string) {
     const query = new URLSearchParams({

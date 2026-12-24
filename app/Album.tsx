@@ -23,6 +23,9 @@ import {
   ArrowLeft,
   Share2,
   CloudUpload,
+  RotateCcw,
+  RotateCw,
+  FolderInput,
 } from "lucide-react";
 import {
   Family,
@@ -111,7 +114,7 @@ const PhotoCard = memo(function PhotoCard({
 }) {
   return (
     <button className="print" onClick={() => open(photo.id)}>
-      <div className="photo-frame">
+      <div className="photo-frame" data-rotation={photo.rotation}>
         <CachedPhoto photo={photo} cache={cache} thumb eager={eager} />
       </div>
       <span>
@@ -477,12 +480,63 @@ export default function Album() {
       work("");
     }
   }
+  function rotate(p: Photo, degrees: number) {
+    run(async () => {
+      const body = new FormData();
+      body.set("degrees", String(degrees));
+      const { rotation } = await post("rotatePhoto", p.id, body);
+      set((prev) =>
+        prev
+          ? {
+              ...prev,
+              photos: prev.photos.map((item) =>
+                item.id === p.id ? { ...item, rotation } : item,
+              ),
+            }
+          : prev,
+      );
+      notice("Rotation saved.");
+    });
+  }
   function submit(action: string, id = "") {
     return (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
       const el = e.currentTarget,
         form = new FormData(el);
       run(async () => {
+        if (action === "movePhoto" || action === "syncPhoto") {
+          const move = action === "movePhoto";
+          const destination = String(form.get("destination"));
+          const title = data?.albums.find((a) => a.id === destination)?.title;
+          if (move) {
+            const link = await post("audience", destination);
+            const guest = link.shared && link.future;
+            if (
+              !confirm(
+                "Move this photo to " +
+                  title +
+                  "? People with access to that album will see it." +
+                  (guest
+                    ? " Anyone with its guest link will also see it."
+                    : ""),
+              )
+            )
+              return;
+            if (guest) form.set("guests", "yes");
+          }
+          work(move ? "Moving photo…" : "Syncing Drive…");
+          const result = await post(action, id, form);
+          if (move) view("");
+          await refresh();
+          notice(
+            result.pending
+              ? "Photo is in the new album. Open it there and retry Drive sync."
+              : move
+                ? "Moved to " + title + "."
+                : "Drive synced.",
+          );
+          return;
+        }
         if (action === "createSpace") {
           const space = await post(action, id, form);
           select("");
@@ -1212,12 +1266,14 @@ export default function Album() {
               <ArrowLeft />
               Back
             </button>
-            <MemoryImage
-              key={photo.id}
-              photo={photo}
-              cache={cache}
-              next={photos[index + 1]?.id}
-            />
+            <div className="photo-orientation" data-rotation={photo.rotation}>
+              <MemoryImage
+                key={photo.id}
+                photo={photo}
+                cache={cache}
+                next={photos[index + 1]?.id}
+              />
+            </div>
             {photos.length > 1 && (
               <>
                 <button
@@ -1292,6 +1348,70 @@ export default function Album() {
                 </form>
               </details>
             ) : null}
+            {admin && (
+              <div className="organize">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className="outline"
+                    disabled={!!busy}
+                    onClick={() => rotate(photo, -90)}
+                  >
+                    <RotateCcw size={17} /> Rotate left
+                  </button>
+                  <button
+                    className="outline"
+                    disabled={!!busy}
+                    onClick={() => rotate(photo, 90)}
+                  >
+                    <RotateCw size={17} /> Rotate right
+                  </button>
+                </div>
+                {photo.drive_sync_pending ? (
+                  <form onSubmit={submit("syncPhoto", photo.id)}>
+                    <p>Drive folder sync is pending.</p>
+                    <button className="outline" disabled={!!busy}>
+                      Retry Drive sync
+                    </button>
+                  </form>
+                ) : (
+                  <details>
+                    <summary>Move to album</summary>
+                    {data.albums.length < 2 ? (
+                      <p>Create another album first.</p>
+                    ) : (
+                      <form onSubmit={submit("movePhoto", photo.id)}>
+                        <input
+                          type="hidden"
+                          name="source"
+                          value={photo.album_id}
+                        />
+                        <select
+                          required
+                          aria-label="Destination album"
+                          name="destination"
+                          defaultValue=""
+                        >
+                          <option value="" disabled>
+                            Choose an album
+                          </option>
+                          {data.albums
+                            .filter((a) => a.id !== photo.album_id)
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.title}
+                              </option>
+                            ))}
+                        </select>
+                        <button className="primary" disabled={!!busy}>
+                          <FolderInput size={17} />
+                          Move photo
+                        </button>
+                      </form>
+                    )}
+                  </details>
+                )}
+              </div>
+            )}
             <div className="photo-tools">
               {!contributor && (
                 <a className="outline" download href={url(photo) + "&download"}>

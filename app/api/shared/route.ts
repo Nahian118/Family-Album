@@ -3,7 +3,7 @@ import { budget } from "../../../lib/budget";
 import { authorizeLink, unlock, uuid } from "../../../lib/share";
 import { service } from "../../../lib/server";
 
-import { preview } from "../../../lib/preview";
+import { preview, rotatedCopy } from "../../../lib/preview";
 
 export const dynamic = "force-dynamic";
 const headers = {
@@ -40,12 +40,12 @@ export async function GET(req: Request) {
       if (!Number.isSafeInteger(offset) || offset < 0) return missing();
       let query = db
         .from("photos")
-        .select("id,caption,memory_date,taken_at,created_at", {
+        .select("id,rotation,caption,memory_date,taken_at,created_at", {
           count: "exact",
         })
         .eq("family_id", entry.family_id)
         .eq("album_id", album);
-      if (!link.future) query = query.lte("created_at", link.created_at);
+      if (!link.future) query = query.lte("album_added_at", link.created_at);
       const {
         data: photos,
         error,
@@ -63,6 +63,7 @@ export async function GET(req: Request) {
           session: typeof proof === "string" ? proof : undefined,
           photos: photos.map((p) => ({
             id: p.id,
+            rotation: p.rotation,
             caption: p.caption,
             date: memoryDay(p),
             uploaded: !p.memory_date && !p.taken_at,
@@ -79,11 +80,11 @@ export async function GET(req: Request) {
       return missing();
     let check = db
       .from("photos")
-      .select("id")
+      .select("id,rotation")
       .eq("album_id", album)
       .eq("family_id", entry.family_id)
       .eq("id", photo);
-    if (!link.future) check = check.lte("created_at", link.created_at);
+    if (!link.future) check = check.lte("album_added_at", link.created_at);
     const { data: allowed, error: photoError } = await check.maybeSingle();
     if (photoError) throw photoError;
     if (!allowed) return missing();
@@ -97,18 +98,21 @@ export async function GET(req: Request) {
         : missing();
     }
     const image = await preview(entry.family_id, photo);
-    return new Response(image, {
-      headers: {
-        ...headers,
-        "Content-Type": "image/jpeg",
-        ...(params.has("download")
-          ? {
-              "Content-Disposition":
-                'attachment; filename="memory-' + photo + '.jpg"',
-            }
-          : {}),
+    return new Response(
+      allowed.rotation ? await rotatedCopy(image, allowed.rotation) : image,
+      {
+        headers: {
+          ...headers,
+          "Content-Type": "image/jpeg",
+          ...(params.has("download")
+            ? {
+                "Content-Disposition":
+                  'attachment; filename="memory-' + photo + '.jpg"',
+              }
+            : {}),
+        },
       },
-    });
+    );
   } catch {
     return new Response(null, { status: 503, headers });
   }

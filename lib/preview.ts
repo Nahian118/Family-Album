@@ -1,6 +1,18 @@
 import { connectDrive, driveRow } from "./drive";
 import { service } from "./server";
 
+// Downloads are rendered from the stripped JPEG. The camera original stays untouched.
+export async function rotatedCopy(file: Blob | Response, angle: number) {
+  const sharp = (await import("sharp")).default;
+  const jpeg = await sharp(Buffer.from(await file.arrayBuffer()), {
+    limitInputPixels: 60000000,
+  })
+    .rotate(angle)
+    .jpeg({ quality: 95 })
+    .toBuffer();
+  return new Uint8Array(jpeg);
+}
+
 export const viewPath = (id: string) => id + "/view.jpg";
 const bucket = "family-photos";
 

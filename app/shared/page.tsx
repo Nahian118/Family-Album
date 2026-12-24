@@ -14,6 +14,7 @@ import { useSwipe } from "../useSwipe";
 import Emblem from "../Emblem";
 import { dayLabel } from "../../lib/memory";
 type Picture = {
+  rotation?: number;
   id: string;
   caption: string;
   date: string;
@@ -111,7 +112,11 @@ function PictureView({
     };
   }, [photo.id, token, large, attempt]);
   return (
-    <div ref={frame} className={large ? "guest-image" : "photo-frame"}>
+    <div
+      ref={frame}
+      data-rotation={large && src ? 0 : photo.rotation}
+      className={large ? "guest-image" : "photo-frame"}
+    >
       {failed ? (
         <span>
           Photo unavailable{" "}
@@ -447,7 +452,7 @@ export default function SharedAlbum() {
           </div>
           <div className="viewer" {...swipe}>
             <PictureView
-              key={photo.id}
+              key={photo.id + "-" + photo.rotation}
               photo={photo}
               token={token}
               large

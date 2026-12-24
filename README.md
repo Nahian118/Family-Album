@@ -20,7 +20,7 @@ Open [localhost](http://localhost:3000). With empty credentials, the login page 
 
 ## Create the family space
 
-1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql), [002](supabase/migrations/002_spaces.sql), [003](supabase/migrations/003_safety.sql), [004](supabase/migrations/004_memories.sql) and [005](supabase/migrations/005_album_contributors.sql) once each, in order, as project owner. For an existing installation, back up first and apply only missing migrations. Migration 002 promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
+1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql), [002](supabase/migrations/002_spaces.sql), [003](supabase/migrations/003_safety.sql), [004](supabase/migrations/004_memories.sql), [005](supabase/migrations/005_album_contributors.sql) and [006](supabase/migrations/006_organize.sql) once each, in order, as project owner. For an existing installation, back up first and apply only missing migrations. Migration 002 promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
 2. Replace the example email below with the first owner's lowercase Google email and run the statement in SQL Editor. Skip this if the original family already has an owner.
 
 ```sql
@@ -119,3 +119,9 @@ Before uploading irreplaceable photos, use two test families, two owner accounts
 Apply migration 005 before using album invitations. Open **Manage family** or choose **Share album → Invite contributors** to start with that album selected. Enter a Google email, choose **Album contributor**, then check one or more albums. Each defaults to **Lifetime**. Uncheck it to choose the last day of access in your local time. Save and send the sign-in link privately. The recipient has seven days to accept. Expired invitations must be removed and reissued.
 
 Owners and admins can edit selections, revoke access or limit an existing member to selected albums. Contributors see previews and uploader profiles and can upload. They can edit captions and dates or delete only photos they uploaded during the current uninterrupted grant for that album. Renewing expired access or inviting someone back leaves earlier uploads protected. They cannot see family comments, download full files through the family app or manage sharing. Previews can be saved. Separate guest links remain active until revoked or expired.
+
+## Organizing photos
+
+An owner or admin can open a photo and choose **Rotate left**, **Rotate right** or **Move to album**. Rotation applies to the gallery, viewer and shared JPEG downloads. The original in Drive remains unchanged. Moving keeps the photo ID, comments, dates and uploader. The destination album determines visibility. Guest links that exclude new photos also exclude photos moved in later. Contributors cannot delete a photo after an admin moves it.
+
+The album changes first. The app then moves both files in the connected Drive without making duplicates. If a move is interrupted, open the photo in its destination and choose **Retry Drive sync**. Moves are unavailable during ownership transfers.
