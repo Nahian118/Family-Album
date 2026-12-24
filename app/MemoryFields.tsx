@@ -32,7 +32,9 @@ export function MemoryFields({
             onError={() => setPreview("")}
           />
         )}
-        <strong className="mr-auto text-sm">{file.name}</strong>
+        <strong title={file.name} className="mr-auto text-sm">
+          {file.name}
+        </strong>
         <button
           type="button"
           aria-label={"Remove " + file.name}

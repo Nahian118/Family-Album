@@ -772,11 +772,13 @@ export default function Album() {
         </div>
       </header>
       <main className="wrap pb-16">
-        <div className="flex flex-wrap items-center gap-2 mt-5">
-          <button className="outline mr-auto" onClick={() => open("spaces")}>
+        <div className="family-tools">
+          <button className="outline" onClick={() => open("spaces")}>
             <Users size={17} />
-            {data.current.name} · Switch
-            {pending.length ? " (" + pending.length + ")" : ""}
+            <span>
+              {data.current.name} · Switch
+              {pending.length ? " (" + pending.length + ")" : ""}
+            </span>
           </button>
           {(owner || data.drive?.transfer) && (
             <button className="outline" onClick={() => open("storage")}>
@@ -785,7 +787,7 @@ export default function Album() {
           )}
         </div>
         {pending.length > 0 && (
-          <button onClick={() => open("spaces")}>
+          <button className="invitation-review" onClick={() => open("spaces")}>
             Review family invitations ({pending.length})
           </button>
         )}
@@ -824,7 +826,7 @@ export default function Album() {
             )}
           </div>
         )}
-        <nav className="flex gap-2 overflow-auto py-5">
+        <nav className="album-tabs" aria-label="Albums">
           <button className={!current ? "tab" : ""} onClick={() => browse("")}>
             All Memories
           </button>
@@ -834,15 +836,15 @@ export default function Album() {
               key={a.id}
               onClick={() => browse(a.id)}
             >
-              {a.title}
+              <span title={a.title}>{a.title}</span>
               {data.links?.includes(a.id) && (
                 <Share2 size={15} aria-label="Shared album" />
               )}
             </button>
           ))}
         </nav>
-        <div className="flex flex-wrap items-center gap-3 my-7">
-          <div className="mr-auto">
+        <div className="album-heading">
+          <div>
             <h1>{current?.title || "All Memories"}</h1>
             <p>
               {navigating
@@ -858,37 +860,42 @@ export default function Album() {
               </p>
             )}
           </div>
-          {admin && newAlbum}
-          {current && admin && (
-            <button className="outline" onClick={() => open("share")}>
-              <Share2 size={17} />
-              Share album
-            </button>
-          )}
-          {current && !navigating && !!photos.length && (
-            <button
-              className="outline"
-              disabled={!!busy}
-              onClick={() => download()}
-            >
-              <Download size={18} />
-              Download ZIP
-            </button>
-          )}
-          {current && admin && (
-            <button
-              aria-label="Delete album"
-              title="Delete album"
-              onClick={() =>
-                remove(
-                  "deleteAlbum",
-                  album,
-                  "Remove this album and delete its comments? Drive files will move to Trash.",
-                )
-              }
-            >
-              <Trash2 size={19} />
-            </button>
+          {(admin || (current && photos.length > 0)) && (
+            <div className="album-tools">
+              {admin && newAlbum}
+              {current && admin && (
+                <button className="outline" onClick={() => open("share")}>
+                  <Share2 size={17} />
+                  Share album
+                </button>
+              )}
+              {current && !navigating && !!photos.length && (
+                <button
+                  className="outline"
+                  disabled={!!busy}
+                  onClick={() => download()}
+                >
+                  <Download size={18} />
+                  Download ZIP
+                </button>
+              )}
+              {current && admin && (
+                <button
+                  aria-label="Delete album"
+                  title="Delete album"
+                  onClick={() =>
+                    remove(
+                      "deleteAlbum",
+                      album,
+                      "Remove this album and delete its comments? Drive files will move to Trash.",
+                    )
+                  }
+                >
+                  <Trash2 size={19} />
+                  <span>Delete album</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
         {!panel && !photo && status}
@@ -937,7 +944,11 @@ export default function Album() {
           </div>
         )}
         {!navigating && photos.length < total && (
-          <button disabled={!!busy} className="outline" onClick={() => more()}>
+          <button
+            disabled={!!busy}
+            className="outline load-more"
+            onClick={() => more()}
+          >
             Load more photos ({photos.length} of {total})
           </button>
         )}
@@ -969,25 +980,28 @@ export default function Album() {
           {panel === "family" && (
             <>
               <h2>Family access</h2>
-              <h3>Active guest links</h3>
-              {!data.links?.length && <p>No shared albums</p>}
-              {data.albums
-                .filter((a) => data.links?.includes(a.id))
-                .map((a) => (
-                  <button
-                    key={a.id}
-                    className="outline"
-                    onClick={() =>
-                      run(async () => {
-                        await refresh(family, a.id);
-                        select(a.id);
-                        show("share");
-                      })
-                    }
-                  >
-                    {a.title} · Manage link
-                  </button>
-                ))}
+              <section className="link-list">
+                <h3>Active guest links</h3>
+                {!data.links?.length && <p>No shared albums</p>}
+                {data.albums
+                  .filter((a) => data.links?.includes(a.id))
+                  .map((a) => (
+                    <button
+                      key={a.id}
+                      className="outline"
+                      onClick={() =>
+                        run(async () => {
+                          await refresh(family, a.id);
+                          select(a.id);
+                          show("share");
+                        })
+                      }
+                    >
+                      <span>{a.title}</span>
+                      <span>Manage link</span>
+                    </button>
+                  ))}
+              </section>
               <p>
                 Invite a Google email for seven days. Share the sign-in link
                 privately. Only the matching account can accept.
@@ -1007,7 +1021,7 @@ export default function Album() {
                 <button className="primary">Add email</button>
               </form>
               <button
-                className="outline mt-4"
+                className="outline mt-4 w-full"
                 onClick={() =>
                   run(async () => {
                     await navigator.clipboard.writeText(
@@ -1020,10 +1034,7 @@ export default function Album() {
                 Copy sign-in link
               </button>
               {data.invites.map((i) => (
-                <div
-                  key={i.email}
-                  className="flex justify-between items-center py-3 border-b border-stone-200"
-                >
+                <div key={i.email} className="member-row">
                   <div>
                     {i.email}
                     <p>
@@ -1221,7 +1232,7 @@ export default function Album() {
                 </form>
               </details>
             ) : null}
-            <div className="flex flex-wrap gap-2 py-4">
+            <div className="photo-tools">
               <a className="outline" download href={url(photo) + "&download"}>
                 <Download size={17} />
                 Download

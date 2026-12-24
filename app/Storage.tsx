@@ -56,19 +56,21 @@ export default function Storage({
       </>
     );
   return (
-    <div className="space-y-4">
+    <div className="storage-panel">
       <h2>Storage & recovery</h2>
       <div className="storage-card">
-        <HardDrive />
         <strong>
-          Google Drive ·{" "}
-          {failed
-            ? "Check connection"
-            : drive.connected
-              ? quota
-                ? "Connected"
-                : "Checking…"
-              : "Disconnected"}
+          <HardDrive size={20} />{" "}
+          <span>
+            Google Drive ·{" "}
+            {failed
+              ? "Check connection"
+              : drive.connected
+                ? quota
+                  ? "Connected"
+                  : "Checking…"
+                : "Disconnected"}
+          </span>
         </strong>
         <p>
           {drive.account || "Only the family owner needs to connect Drive."}

@@ -395,7 +395,11 @@ export default function SharedAlbum() {
       </div>
       {error && <p role="alert">{error}</p>}
       {count < (album.total || 0) && (
-        <button className="outline" disabled={loading} onClick={() => more()}>
+        <button
+          className="outline load-more"
+          disabled={loading}
+          onClick={() => more()}
+        >
           Load more photos
         </button>
       )}

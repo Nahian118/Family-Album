@@ -83,7 +83,7 @@ export default function ShareAlbum({
     return () => controller.abort();
   }, [family, album.id]);
   const settings = (
-    <div className="space-y-3">
+    <div className="share-settings">
       <label>
         Link expires
         <select value={duration} onChange={(e) => durationSet(e.target.value)}>
@@ -132,7 +132,7 @@ export default function ShareAlbum({
     </div>
   );
   return (
-    <section className="space-y-4">
+    <section className="share-panel">
       <h2>Share album</h2>
       <strong>{album.title}</strong>
       <p>
@@ -167,7 +167,7 @@ export default function ShareAlbum({
             value={link.url}
             onFocus={(e) => e.target.select()}
           />
-          <div className="flex flex-wrap gap-2">
+          <div className="share-actions">
             <button
               className="primary"
               onClick={async () => {
