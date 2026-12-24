@@ -757,7 +757,7 @@ export default function Album() {
     return (
       <Modal>
         <Emblem />
-        <h2>Welcome to the family album</h2>
+        <h2>Welcome to MemoryLane</h2>
         <p>
           Your name and relationship are visible to family members. Before
           joining, read our{" "}
@@ -902,7 +902,7 @@ export default function Album() {
         <div className="wrap flex items-center gap-3">
           <button className="brand mr-auto" onClick={() => browse("")}>
             <Emblem />
-            Our Family Album
+            MemoryLane
           </button>
           {admin && (
             <button

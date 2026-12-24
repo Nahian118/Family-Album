@@ -1,11 +1,11 @@
 import Info from "../Info";
 export const metadata = {
-  title: "Album Memories · Private family photo albums",
+  title: "MemoryLane · Private family photo albums",
 };
 export default function About() {
   return (
     <Info>
-      <h1>Album Memories</h1>
+      <h1>MemoryLane</h1>
       <p className="text-lg">
         A private photo album for the people who know the stories behind the
         pictures.
@@ -29,7 +29,7 @@ export default function About() {
       </p>
       <div className="mt-7 flex flex-wrap gap-5">
         <a href="/login" className="primary">
-          Open family album
+          Open MemoryLane
         </a>
         <a href="/privacy">How we use your data</a>
       </div>

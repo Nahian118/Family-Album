@@ -18,9 +18,7 @@ export default async function Login({
         <div className="welcome">
           <Emblem />
           <h1>
-            Our Family
-            <br />
-            <i>Album</i>
+            Memory<i>Lane</i>
           </h1>
           <div className="divider">
             <Heart size={15} fill="currentColor" strokeWidth={1} />

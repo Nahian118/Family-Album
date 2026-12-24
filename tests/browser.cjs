@@ -19,6 +19,8 @@ async function check() {
     const origin = "http://localhost:3221";
     await page.goto(origin + "/");
     assert.equal(page.url(), origin + "/login");
+    assert.equal(await page.title(), "MemoryLane");
+    assert.equal(await page.locator("h1").textContent(), "MemoryLane");
     const icon = await page
       .locator('link[rel="icon"]')
       .first()
@@ -40,6 +42,7 @@ async function check() {
     for (const [width, height] of [
       [1366, 768],
       [390, 844],
+      [320, 680],
     ]) {
       await page.setViewportSize({ width, height });
       assert.ok(await page.getByText("Continue with Google").isVisible());

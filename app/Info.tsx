@@ -5,7 +5,7 @@ export default function Info({ children }: { children: React.ReactNode }) {
       <nav className="flex flex-wrap gap-5 items-center mb-12">
         <a className="mr-auto" href="/about">
           <Emblem />
-          Album Memories
+          MemoryLane
         </a>
         <a href="/login">Sign in</a>
       </nav>

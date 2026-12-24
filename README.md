@@ -1,4 +1,4 @@
-# Our Family Album
+# MemoryLane
 
 A private Next.js 15 App Router album using Tailwind CSS 4, Supabase and Google Drive. The public cover uses generated artwork. Family uploads never belong in `public/`.
 

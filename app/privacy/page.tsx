@@ -1,10 +1,10 @@
 import Info from "../Info";
-export const metadata = { title: "Privacy policy · Album Memories" };
+export const metadata = { title: "Privacy policy · MemoryLane" };
 export default function Privacy() {
   return (
     <Info>
       <h1>Privacy policy</h1>
-      <p>Album Memories · 24 December 2026</p>
+      <p>MemoryLane · 24 December 2026</p>
       <h2>Signing in and joining a family</h2>
       <p>
         Supabase uses your Google account identity and verified email to check

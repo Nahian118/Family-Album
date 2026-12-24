@@ -124,7 +124,7 @@ dialog > .emblem {
   margin: 0 auto 30px;
 }
 .welcome h1 {
-  font-size: clamp(57px, 5.65vw, 102px);
+  font-size: clamp(44px, 6.4vw, 66px);
   font-weight: 400;
   line-height: 1.04;
   letter-spacing: -0.058em;
@@ -1131,7 +1131,7 @@ dialog:not(.wide, .showcase)
     margin-bottom: 14px;
   }
   .welcome h1 {
-    font-size: 51px;
+    font-size: clamp(38px, 12vw, 60px);
   }
   .welcome p {
     font-size: 16px;

@@ -1,10 +1,10 @@
 import Info from "../Info";
-export const metadata = { title: "Terms of use · Album Memories" };
+export const metadata = { title: "Terms of use · MemoryLane" };
 export default function Terms() {
   return (
     <Info>
       <h1>Terms of use</h1>
-      <p>Album Memories · 24 December 2026</p>
+      <p>MemoryLane · 24 December 2026</p>
       <h2>Sharing family memories</h2>
       <p>
         Use your own Google account and only upload photos you have permission
@@ -14,10 +14,10 @@ export default function Terms() {
       </p>
       <h2>Ownership and access</h2>
       <p>
-        You keep your rights to your photos. You allow Album Memories to
-        process, store, copy and display them for the sharing and backup
-        features described in our <a href="/privacy">privacy policy</a>. Owners
-        and admins can moderate photos and remove access. Do not post unlawful
+        You keep your rights to your photos. You allow MemoryLane to process,
+        store, copy and display them for the sharing and backup features
+        described in our <a href="/privacy">privacy policy</a>. Owners and
+        admins can moderate photos and remove access. Do not post unlawful
         material or interfere with another family’s account.
       </p>
       <h2>Keeping a copy</h2>
