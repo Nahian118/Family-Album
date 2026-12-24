@@ -2,6 +2,7 @@ import { backup, list, manifest, migrateOne } from "../../lib/archive";
 import { driveRow, connectDrive, drainDrive } from "../../lib/drive";
 import { session, service } from "../../lib/server";
 import { access } from "../../lib/access";
+import { isShared, manageShare, revokeLinks, uuid } from "../../lib/share";
 import { processPhoto } from "../../lib/image";
 import { formats, inlineLimit, maxSize } from "../../lib/types";
 export const maxDuration = 60;
@@ -260,20 +261,48 @@ async function write(req: Request) {
   if (!role) return fail("No access to this family.", 403);
   const owner = role === "owner",
     adminDb = service();
+  if (
+    [
+      "audience",
+      "shareStatus",
+      "enableShare",
+      "replaceShare",
+      "revokeShare",
+    ].includes(action)
+  ) {
+    if (action !== "audience" && !owner && role !== "admin")
+      return fail("Only owners and admins can share albums.", 403);
+    if (!uuid.test(id)) return fail("Choose an album.");
+    const { data: album } = await db
+      .from("albums")
+      .select("id")
+      .eq("id", id)
+      .eq("family_id", space)
+      .maybeSingle();
+    if (!album) return fail("Album unavailable.", 404);
+    try {
+      if (action === "audience")
+        return json({ shared: await isShared(album.id) });
+      return json(await manageShare(album.id, action));
+    } catch {
+      return fail(
+        "Could not verify link access. Reopen sharing to check its current status.",
+        503,
+      );
+    }
+  }
   if (action === "album")
     return done(
       db.from("albums").insert({ family_id: space, title: field("title") }),
     );
   if (action === "invite")
     return done(
-      db
-        .from("family_whitelist")
-        .insert({
-          family_id: space,
-          email: field("email").toLowerCase(),
-          role: field("role"),
-          expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
-        }),
+      db.from("family_whitelist").insert({
+        family_id: space,
+        email: field("email").toLowerCase(),
+        role: field("role"),
+        expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
+      }),
     );
   if (action === "remove")
     return done(
@@ -309,15 +338,13 @@ async function write(req: Request) {
       .maybeSingle();
     if (!data) return fail("Choose an active admin.");
     return done(
-      adminDb
-        .from("drives")
-        .insert({
-          family_id: space,
-          manager: id,
-          account: "",
-          root: "",
-          folder: "",
-        }),
+      adminDb.from("drives").insert({
+        family_id: space,
+        manager: id,
+        account: "",
+        root: "",
+        folder: "",
+      }),
     );
   }
   if (action === "cancelTransfer" && owner) {
@@ -372,6 +399,10 @@ async function write(req: Request) {
         .eq("id", id),
     );
     if (response.ok) {
+      if (action === "deleteAlbum")
+        await revokeLinks(id).catch(() =>
+          console.error("Unused album QR cleanup pending"),
+        );
       await clean().catch(() => console.error("Cleanup pending"));
       if (row?.secret)
         await connectDrive(row)

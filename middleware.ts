@@ -3,7 +3,14 @@ import { access, configured, connect } from "./lib/access";
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (
-    ["/login", "/auth/google", "/auth/callback", "/api/backup"].includes(path)
+    [
+      "/login",
+      "/auth/google",
+      "/auth/callback",
+      "/api/backup",
+      "/shared",
+      "/api/shared",
+    ].includes(path)
   )
     return NextResponse.next();
   let res = NextResponse.next({ request: req });

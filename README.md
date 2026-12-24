@@ -68,6 +68,14 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 - Owners and admins create and delete albums and moderate photos. Members can upload, comment and edit or delete their own photos. Permissions use database RLS and family-specific foreign keys. Removing membership stops future requests for that family. Previously delivered copies cannot be recalled.
 - Storage manager secrets are encrypted server-side. Disconnect removes the saved credential and keeps the files, thumbnails and database records. Reconnect using the original Drive account. To revoke Google's grant, manage connected apps in that Google account. This can interrupt other spaces connected through the same client.
 
+## Show one album to guests
+
+Albums start private. Open a specific album as an owner or admin, choose **Share album → Enable anyone with the link**, then copy the URL or show the QR code. Preview opens the same guest view. The All Memories feed stays private. Guests can play a slideshow, use the arrow keys, or swipe on a phone.
+
+Anyone with the link can view and save previews, captions and dates, including new additions. Guests cannot access originals, member profiles, comments or family controls. A link works until it is replaced or revoked. **Stop sharing** rejects new requests immediately. An open viewer checks again every minute. Saved copies cannot be recalled.
+
+The server keeps the QR record in the existing private family-photos bucket under shares/. Keep that folder private and exclude it from public exports and logs. The URL fragment carries a random key. The viewer sends it in an authorization header and the server checks the link and album membership of each photo before sending any bytes. No additional migration or public bucket is needed.
+
 ## Preservation and recovery
 
 New uploads preserve the original **including possible GPS metadata** in the owner's Drive. A second full-resolution JPEG is generated for relatives. It strips metadata, flattens transparency to white and uses the primary frame. Thumbnails are WebP in the private Supabase bucket. The date taken is stored separately when available. The app streams full images through authenticated routes. Keep private responses out of shared caches.

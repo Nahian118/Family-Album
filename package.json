@@ -8,29 +8,31 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "next": "15",
-    "react": "19",
-    "react-dom": "19",
+    "@fontsource-variable/inter": "latest",
+    "@fontsource-variable/lora": "latest",
     "@supabase/ssr": "latest",
     "@supabase/supabase-js": "2",
-    "lucide-react": "latest",
-    "@fontsource-variable/lora": "latest",
-    "@fontsource-variable/inter": "latest",
-    "sharp": "0.34",
     "exifr": "7",
     "heic-decode": "2",
-    "jszip": "3"
+    "jszip": "3",
+    "lucide-react": "latest",
+    "next": "15",
+    "qrcode": "^1.5.4",
+    "react": "19",
+    "react-dom": "19",
+    "sharp": "0.34"
   },
   "devDependencies": {
-    "typescript": "5",
+    "@electric-sql/pglite": "latest",
+    "@tailwindcss/postcss": "4",
     "@types/node": "22",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "19",
     "@types/react-dom": "19",
-    "@tailwindcss/postcss": "4",
+    "playwright-core": "latest",
+    "prettier": "3",
     "tailwindcss": "4",
     "tsx": "4",
-    "prettier": "3",
-    "@electric-sql/pglite": "latest",
-    "playwright-core": "latest"
+    "typescript": "5"
   }
 }

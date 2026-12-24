@@ -339,6 +339,46 @@ select {
   bottom: 10px;
   padding: 5px 14px;
 }
+.showcase[open] {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  background: #1a1816;
+  color: #faf8f5;
+  padding: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.showcase button:hover {
+  background: #ffffff24;
+}
+.showcase .viewer {
+  height: 100%;
+  min-height: 0;
+}
+.showcase time {
+  font:
+    italic 17px "Lora Variable",
+    serif;
+  color: #e9c1a6;
+}
+.guest-image {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.guest-image img {
+  inset: 0;
+}
+.guest-thumb {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+}
 aside {
   padding: 40px 22px;
   overflow: auto;

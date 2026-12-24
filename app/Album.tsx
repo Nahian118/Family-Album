@@ -12,6 +12,7 @@ import {
   ImagePlus,
   BookOpen,
   ArrowLeft,
+  Share2,
 } from "lucide-react";
 import {
   Family,
@@ -22,6 +23,7 @@ import {
   maxSize,
 } from "../lib/types";
 import Storage from "./Storage";
+import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
 function date(s: string) {
   return new Date(s).toLocaleDateString("en-GB", {
@@ -97,6 +99,22 @@ export default function Album() {
   const step = (by: number) =>
     view(photos[(index + by + photos.length) % photos.length].id);
   const family = data?.current?.id || "";
+  const [shared, setShared] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setShared(false);
+    if (album && family && !panel)
+      post("audience", album)
+        .then((info) => {
+          if (active) setShared(info.shared);
+        })
+        .catch(() => {
+          if (active) warn("Could not verify album sharing.");
+        });
+    return () => {
+      active = false;
+    };
+  }, [family, album, panel]);
   function post(action: string, id = "", body = new FormData()) {
     body.set("family", family);
     body.set("action", action);
@@ -249,11 +267,19 @@ export default function Album() {
         }
         if (action === "upload") {
           if (!files.length) throw Error("Choose photos first.");
+          const albumId = String(form.get("album"));
+          const audience = await post("audience", albumId);
+          if (
+            audience.shared &&
+            !confirm(
+              "Anyone with this album’s link can see these photos and captions. Upload them?",
+            )
+          )
+            return;
           const failures: File[] = [];
           let message = "";
           for (const [i, f] of files.entries()) {
             work("Uploading " + (i + 1) + " of " + files.length);
-            const albumId = String(form.get("album"));
             const payload = new FormData();
             payload.set("caption", String(form.get("caption") ?? ""));
             try {
@@ -563,8 +589,19 @@ export default function Album() {
               {photos.length} {photos.length === 1 ? "photo" : "photos"} ·
               Latest uploads first
             </p>
+            {current && shared && (
+              <p className="text-[#91452c] mt-2">
+                Anyone with the link can view this album.
+              </p>
+            )}
           </div>
           {admin && newAlbum}
+          {current && admin && (
+            <button className="outline" onClick={() => open("share")}>
+              <Share2 size={17} />
+              Share album
+            </button>
+          )}
           {current && !!photos.length && (
             <button className="outline" disabled={!!busy} onClick={zip}>
               <Download size={18} />
@@ -619,6 +656,9 @@ export default function Album() {
       </main>
       {panel && (
         <Modal close={() => open()}>
+          {panel === "share" && current && admin && (
+            <ShareAlbum album={current} family={family} />
+          )}
           {panel === "spaces" && families}
           {panel === "storage" && (owner || data.drive?.transfer) && (
             <Storage data={data} act={act} archive={archive} />

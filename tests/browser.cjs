@@ -1,4 +1,4 @@
-// Run after npm run build, without Supabase credentials.
+// Run after npm run build. No real login or uploads are performed.
 const { chromium } = require("playwright-core");
 const next = require("next");
 const http = require("node:http");
@@ -37,10 +37,23 @@ async function check() {
         await page.evaluate(() => document.body.scrollWidth <= innerWidth),
       );
     }
-    await page.getByText("Continue with Google").click();
-    await page
-      .getByText("Google sign-in needs to be configured", { exact: false })
-      .waitFor();
+    const login = await page.request.get(origin + "/auth/google", {
+      maxRedirects: 0,
+    });
+    const destination = new URL(login.headers().location, origin);
+    assert.ok(
+      destination.pathname === "/auth/v1/authorize" ||
+        destination.searchParams.get("error") === "config",
+    );
+    assert.equal(
+      (await page.request.get(origin + "/api/shared")).status(),
+      404,
+    );
+    assert.equal(
+      (await page.request.post(origin + "/api/shared")).status(),
+      405,
+    );
+    assert.equal((await page.request.post(origin + "/api")).status(), 401);
     console.log("Login and API gate passed");
     // Render only the static application shell inside this test browser.
     // No app route, credentials, or live family records are involved.
@@ -73,6 +86,8 @@ async function check() {
       }),
     );
     const transfers = [];
+    const link = origin + "/shared#" + "a".repeat(36) + "." + "b".repeat(64);
+    let shared = false;
     await page.route(origin + "/temporary", (route) => {
       transfers.push([
         route.request().method(),
@@ -82,11 +97,31 @@ async function check() {
     });
     await page.route(origin + "/api**", (route) => {
       const request = route.request();
+      if (request.url().startsWith(origin + "/api/shared")) {
+        if (
+          !shared ||
+          request.headers().authorization !== "Bearer " + link.split("#")[1]
+        )
+          return route.fulfill({ status: 404 });
+        if (request.url().includes("photo="))
+          return route.fulfill({ path: "public/cover.webp" });
+        return route.fulfill({
+          json: {
+            title: "Reunion",
+            photos: data.photos.map((p) => ({ ...p, date: "2026-01-01" })),
+          },
+        });
+      }
       if (request.method() === "POST") {
         const body = request.postDataBuffer();
         const action = body
           .toString("latin1")
           .match(/name="action"\r\n\r\n(\w+)/)?.[1];
+        if (action === "audience") return route.fulfill({ json: { shared } });
+        if (["shareStatus", "enableShare", "revokeShare"].includes(action)) {
+          if (action !== "shareStatus") shared = action === "enableShare";
+          return route.fulfill({ json: { url: shared ? link : null } });
+        }
         if (action !== "profile") transfers.push([action, body.length]);
         if (action === "stage")
           return route.fulfill({
@@ -114,6 +149,27 @@ async function check() {
     await page.getByPlaceholder("Uncle", { exact: true }).fill("Cousin");
     await page.getByText("Open album").click();
     await page.getByText("Reunion", { exact: true }).click();
+    await page.getByText("Share album").click();
+    await page.getByText("Enable anyone with the link").click();
+    assert.equal(await page.getByLabel("Album link").inputValue(), link);
+    await page.goto(link);
+    await page.getByText("Play slideshow").click();
+    await page.getByText("Pause").click();
+    await page.getByLabel("Next photo").click();
+    await page.locator("dialog .guest-image img").waitFor();
+    await page.locator("dialog").getByText("2 / 2").waitFor();
+    await page.keyboard.press("Escape");
+    await page.goto(origin + "/");
+    await page.getByText("Reunion", { exact: true }).click();
+    await page.getByText("Share album").click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByText("Stop sharing").click();
+    await page.getByText("Private to family").waitFor();
+    await page.goto(link);
+    await page.getByText("This album link is no longer available.").waitFor();
+    await page.goto(origin + "/");
+    await page.getByText("Reunion", { exact: true }).click();
+    console.log("Sharing, guest slideshow and revocation passed");
     await page.locator(".print").first().click();
     await page.getByLabel("Next photo").click();
     await page.getByText("2 / 2").waitFor();
