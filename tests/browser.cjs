@@ -19,6 +19,16 @@ async function check() {
     const origin = "http://localhost:3221";
     await page.goto(origin + "/");
     assert.equal(page.url(), origin + "/login");
+    const icon = await page
+      .locator('link[rel="icon"]')
+      .first()
+      .getAttribute("href");
+    assert.ok(icon?.startsWith("/favicon.ico"));
+    const favicon = await page.request.get(new URL(icon, origin).href, {
+      maxRedirects: 0,
+    });
+    assert.equal(favicon.status(), 200);
+    assert.deepEqual(await favicon.body(), fs.readFileSync("app/favicon.ico"));
     assert.equal(
       (await page.request.get(origin + "/api/backup")).status(),
       401,
