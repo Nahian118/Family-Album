@@ -1,4 +1,5 @@
 import { memoryDay } from "./memory";
+import { albumChain } from "./albums";
 import type { Photo } from "./types";
 type ArchiveItem = { name: string; blob: Blob };
 export async function* zipParts(
@@ -35,8 +36,14 @@ export async function* pictures(
   const refs = new Map<string, string>(
     manifest?.files.map((f: any) => [f.photo_id, f.mime.split("/")[1]]),
   );
+  const safe = (name: string) => name.replace(/[^\p{L}\p{N} _-]/gu, "_");
   const titles = new Map<string, string>(
-    manifest?.albums.map((a: any) => [a.id, a.title]),
+    (manifest?.albums || []).map((a: any) => [
+      a.id,
+      albumChain(manifest.albums, a.id)
+        .map((node: any) => safe(node.title))
+        .join("/") || safe(a.title),
+    ]),
   );
   for await (const p of photos) {
     progress(++i);
@@ -49,10 +56,7 @@ export async function* pictures(
     )
       throw Error("Download interrupted. Check Drive and try again.");
     const name = manifest
-      ? (titles.get(p.album_id) || "Photos").replace(
-          /[^\p{L}\p{N} _-]/gu,
-          "_",
-        ) +
+      ? (titles.get(p.album_id) || "Photos") +
         "/" +
         p.id +
         "." +

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { Family, Photo, Note } from "../lib/types";
 import { dayLabel, memoryDay } from "../lib/memory";
+import { albumPath, treeOrderAlbums } from "../lib/albums";
 
 type Props = {
   photo: Photo;
@@ -55,7 +56,9 @@ export default function PhotoDetails({
   const admin = data.me.admin;
   const contributor = data.current?.role === "contributor";
   const dated = photo.memory_date || photo.taken_at;
-  const title = data.albums.find((a) => a.id === photo.album_id)?.title;
+  const title =
+    albumPath(data.albums, photo.album_id) ||
+    data.albums.find((a) => a.id === photo.album_id)?.title;
   function show(form: typeof action) {
     choose(form);
     editor.current!.open = true;
@@ -231,11 +234,11 @@ export default function PhotoDetails({
                   <option disabled value="">
                     Choose an album
                   </option>
-                  {data.albums
-                    .filter((a) => a.id !== photo.album_id)
-                    .map((a) => (
+                  {treeOrderAlbums(data.albums)
+                    .filter(({ album: a }) => a.id !== photo.album_id)
+                    .map(({ album: a, path }) => (
                       <option key={a.id} value={a.id}>
-                        {a.title}
+                        {path}
                       </option>
                     ))}
                 </select>

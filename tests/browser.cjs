@@ -169,6 +169,25 @@ async function check() {
           return route.fulfill({ json: { url: shared ? link : null } });
         }
         if (action === "caption") return route.fulfill({ json: true });
+        if (action === "album" || action === "editAlbum") {
+          const field = (key) =>
+            body
+              .toString()
+              .split('name="' + key + '"\r\n\r\n')[1]
+              .split("\r\n")[0];
+          const album = {
+            title: field("title"),
+            parent_id: field("parent_id"),
+          };
+          if (action === "album")
+            data.albums.push({ id: String(data.albums.length), ...album });
+          else
+            Object.assign(
+              data.albums.find((a) => a.id === field("id")),
+              album,
+            );
+          return route.fulfill({ json: true });
+        }
         if (action === "upload") {
           const text = body.toString("latin1");
           memories.push(
@@ -377,6 +396,35 @@ async function check() {
       fs.readFileSync(await fullAlbum.path()),
     );
     assert.equal(Object.keys(exported.files).length, 33);
+    data.photos = [];
+    data.albums.push({ id: "c", title: "Cousins Side" });
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto(origin + "/");
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await button("Cousins Side").click();
+    for (const title of ["Eid 2026", "Picnic"]) {
+      await button("New sub-album").click();
+      assert.equal(await page.getByLabel("Parent album").inputValue(), "c");
+      await page.getByLabel("Album title").fill(title);
+      await button("Create album").click();
+      await button(title).waitFor();
+    }
+    await button("Picnic").click();
+    await page.locator(".album-breadcrumbs").getByText("Cousins Side").click();
+    await button("Eid 2026").waitFor();
+    await button("All Memories").click();
+    assert.equal(await button("Picnic").count(), 0);
+    await button("Reunion").click();
+    await button("Edit album").click();
+    await page.getByLabel("Parent album").selectOption("c");
+    await button("Save album").click();
+    await page.locator(".album-breadcrumbs").getByText("Cousins Side").click();
+    await button("Reunion").waitFor();
+    assert.equal(await page.locator(".album-stack").count(), 3);
+    assert.ok(
+      await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+    );
+    console.log("Nested album creation, navigation and moves passed");
     assert.deepEqual(errors, []);
     await require("./layout.cjs")(browser, origin);
     await require("./contributors.cjs")(browser, origin);

@@ -583,11 +583,31 @@ details {
   padding-inline: 0;
   color: var(--clay);
 }
-.back-albums {
+.album-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   margin-top: 18px;
+}
+.breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #9e8a78;
+  font-size: 14px;
+  min-width: 0;
+}
+.back-albums,
+.breadcrumb-link {
   color: var(--clay);
   padding-inline: 0;
   font-size: 14px;
+  text-align: left;
+}
+.photos-subheading {
+  font-size: 20px;
+  margin: 26px 0 16px;
 }
 .album-heading h1 {
   font-size: clamp(29px, 4vw, 43px);
@@ -1063,7 +1083,7 @@ dialog:not(.wide, .showcase)
   .album-tools button[aria-label="Delete album"] span {
     display: inline;
   }
-  .album-tools button:nth-child(3):last-child {
+  .album-tools button:nth-child(odd):last-child {
     grid-column: 1/-1;
   }
   .storage-card {

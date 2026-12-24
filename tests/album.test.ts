@@ -108,6 +108,9 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       readFileSync("supabase/migrations/005_album_contributors.sql", "utf8"),
     );
     await db.exec(readFileSync("supabase/migrations/006_organize.sql", "utf8"));
+    await db.exec(
+      readFileSync("supabase/migrations/007_nested_albums.sql", "utf8"),
+    );
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
     assert.equal(
@@ -181,6 +184,7 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       /try again later/,
     );
     await checkContributors(db, first, second, as, count, uid);
+    await checkNestedAlbums(db, first, second, as, count, uid);
   } finally {
     await db.close();
   }
@@ -348,4 +352,91 @@ async function checkContributors(
   await db.exec(`delete from albums where id='${a}'`);
   await as(3);
   assert.equal(await count("my_spaces()"), 0);
+}
+
+async function checkNestedAlbums(
+  db: PGlite,
+  first: string,
+  second: string,
+  as: (n: number) => Promise<unknown>,
+  count: (name: string) => Promise<number>,
+  uid: (n: number) => string,
+) {
+  await as(1);
+  const otherMother = (
+    await db.query<{ id: string }>(
+      `select id from albums where family_id='${second}' limit 1`,
+    )
+  ).rows[0].id;
+  const insertAlbum = async (title: string, parentId?: string) =>
+    (
+      await db.query<{ id: string }>(
+        parentId
+          ? `insert into albums(family_id,parent_id,title) values('${first}','${parentId}','${title}') returning id`
+          : `insert into albums(family_id,title) values('${first}','${title}') returning id`,
+      )
+    ).rows[0].id;
+  const mother1 = await insertAlbum("Cousins Side");
+  const mother2 = await insertAlbum("Parents Side");
+  const child1 = await insertAlbum("Eid 2026", mother1);
+  const child2 = await insertAlbum("Eid 2026", mother2);
+  const grand1 = await insertAlbum("Morning Prayers", child1);
+  assert.ok(child2);
+  // Duplicate sibling title under the same parent or both at root must fail.
+  await assert.rejects(insertAlbum("Eid 2026", mother1));
+  await assert.rejects(insertAlbum("Cousins Side"));
+  // Cross-family parent must fail.
+  await assert.rejects(insertAlbum("Invalid", otherMother));
+  // Self-parenting and cycle updates must fail.
+  await assert.rejects(
+    db.exec(`update albums set parent_id='${mother1}' where id='${mother1}'`),
+  );
+  await assert.rejects(
+    db.exec(`update albums set parent_id='${grand1}' where id='${mother1}'`),
+  );
+  // Member cannot edit or create nested albums.
+  await db.exec(
+    `reset role; insert into family_whitelist(family_id,email,role) values('${first}','3@test.com','member')`,
+  );
+  await as(3);
+  await assert.rejects(insertAlbum("Denied", mother1));
+  await db.exec(`update albums set title='Hacked' where id='${child1}'`);
+  assert.equal(await count(`albums where title='Hacked'`), 0);
+  // Admin can rename and re-parent an album, and deleting mother cascades to children and photos.
+  await as(1);
+  let branch = mother2;
+  for (let i = 1; i <= 19; i++)
+    branch = await insertAlbum("Level " + i, branch);
+  await assert.rejects(
+    db.exec(`update albums set parent_id='${branch}' where id='${child1}'`),
+    /nesting is too deep/,
+  );
+  await db.exec(
+    `update albums set parent_id='${mother2}', title='Moved' where id='${child1}'`,
+  );
+  assert.equal(
+    await count(`albums where parent_id='${mother2}' and id='${child1}'`),
+    1,
+  );
+  await db.exec(
+    `update albums set title='Eid Celebration', parent_id='${mother1}' where id='${child1}'`,
+  );
+  assert.equal(
+    await count(`albums where id='${child1}' and title='Eid Celebration'`),
+    1,
+  );
+  await db.exec(
+    `reset role; set role service_role; select publish_memory('${first}','${uid(8)}','${uid(7)}','${grand1}','${uid(1)}','Nested photo',null,'orig','copy','image/jpeg'); reset role`,
+  );
+  await db.exec("reset role");
+  const cleanupBefore = await count("photo_cleanup");
+  await as(1);
+  await db.exec(`delete from albums where id='${mother1}'`);
+  assert.equal(
+    await count(`albums where id in ('${mother1}','${child1}','${grand1}')`),
+    0,
+  );
+  assert.equal(await count(`photos where id='${uid(7)}'`), 0);
+  await db.exec("reset role");
+  assert.equal(await count("photo_cleanup"), cleanupBefore + 1);
 }

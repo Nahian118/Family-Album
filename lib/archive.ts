@@ -1,5 +1,6 @@
 import { service } from "./server";
 import { Drive, connectDrive, drainDrive } from "./drive";
+import { albumChain } from "./albums";
 export async function list(query: any) {
   const rows: any[] = [];
   for (;;) {
@@ -158,11 +159,18 @@ export async function backup(row: Drive, retries = 1) {
 }
 export async function migrateOne(row: Drive, source: Drive | null) {
   const db = service();
-  const [photos, done] = await Promise.all([
+  const [photos, albums, done] = await Promise.all([
     list(
       db
         .from("photos")
-        .select("id,taken_at,created_at,albums(id,title)")
+        .select("id,album_id,taken_at,created_at,albums(id,title)")
+        .eq("family_id", row.family_id)
+        .order("id"),
+    ),
+    list(
+      db
+        .from("albums")
+        .select("id,title,parent_id")
         .eq("family_id", row.family_id)
         .order("id"),
     ),
@@ -206,9 +214,10 @@ export async function migrateOne(row: Drive, source: Drive | null) {
     type = "image/jpeg";
   }
   const files = await connectDrive(row);
+  const chain = albumChain(albums, p.album_id);
   const pair = await files.pair(
     row,
-    p.albums,
+    chain.length ? chain : p.albums,
     p.id,
     p.taken_at || p.created_at,
     bytes,

@@ -49,6 +49,7 @@ export type Family = {
   albums: {
     id: string;
     title: string;
+    parent_id?: string | null;
     cover: { id: string; rotation: number }[];
     stats: { count: number }[];
   }[];

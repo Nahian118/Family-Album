@@ -20,7 +20,7 @@ Open [localhost](http://localhost:3000). With empty credentials, the login page 
 
 ## Create the family space
 
-1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql), [002](supabase/migrations/002_spaces.sql), [003](supabase/migrations/003_safety.sql), [004](supabase/migrations/004_memories.sql), [005](supabase/migrations/005_album_contributors.sql) and [006](supabase/migrations/006_organize.sql) once each, in order, as project owner. For an existing installation, back up first and apply only missing migrations. Migration 002 promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
+1. Create a dedicated Supabase project. In SQL Editor run [001](supabase/migrations/001_family.sql), [002](supabase/migrations/002_spaces.sql), [003](supabase/migrations/003_safety.sql), [004](supabase/migrations/004_memories.sql), [005](supabase/migrations/005_album_contributors.sql), [006](supabase/migrations/006_organize.sql) and [007](supabase/migrations/007_nested_albums.sql) once each, in order, as project owner. For an existing installation, back up first and apply only missing migrations. Migration 002 promotes the earliest admin to owner of the original space and preserves existing albums and accepted memberships. It creates a starter album called Family moments and the private bucket. Leave RLS enabled and keep the bucket private.
 2. Replace the example email below with the first owner's lowercase Google email and run the statement in SQL Editor. Skip this if the original family already has an owner.
 
 ```sql
@@ -113,6 +113,14 @@ Run `npm test`, `npx tsc --noEmit`, and `npm run build`. With Chrome installed a
 Use /about for the public Google OAuth homepage, /privacy for privacy and /terms for terms. Sign-in and all family data stay gated. Update the contact address in app/Info.tsx for your installation. Confirm owner sign-in with Google before disabling the unused Email provider in Supabase. Keep Google sign-ups enabled for new invitees. Test Google Picker and authentication before tightening the report-only CSP. Only directive names from reports are logged.
 
 Before uploading irreplaceable photos, use two test families, two owner accounts and an uninvited account. Verify isolation, invitations, a phone HEIC, a file above 5 MB, metadata stripping, Google Picker, ZIP contents, backup JSON, Drive Trash and ownership transfer in your deployment. Confirm originals remain accessible from Drive after disconnecting. Keep independent backups.
+
+## Organizing events in sub-albums
+
+After applying [migration 007](supabase/migrations/007_nested_albums.sql), existing albums stay at the top level. Owners and admins can open **Cousins Side** and choose **New sub-album** for each event. To move an existing event, open it, choose **Edit album**, and change **Parent album**. Moving an album keeps its photos and sub-albums together.
+
+Album cards count photos in all visible sub-albums. Guest links, contributor access, and individual album downloads cover only the selected album. Share each event separately. The full family ZIP preserves the folder structure.
+
+Deleting a parent also deletes its sub-albums and their photos. Move any events you want to keep before deleting the parent.
 
 ## Inviting someone to selected albums
 

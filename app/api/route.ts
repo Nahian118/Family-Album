@@ -1,5 +1,6 @@
 import { backup, list, manifest, migrateOne } from "../../lib/archive";
 import { driveRow, connectDrive, drainDrive } from "../../lib/drive";
+import { albumChain, albumDescendants } from "../../lib/albums";
 import { session, service } from "../../lib/server";
 import { syncPhoto } from "../../lib/organize";
 import {
@@ -266,7 +267,9 @@ async function read(req: Request) {
     list(
       db
         .from("albums")
-        .select("id,title,cover:photos(id,rotation),stats:photos(count)")
+        .select(
+          "id,title,parent_id,cover:photos(id,rotation),stats:photos(count)",
+        )
         .order("created_at", { referencedTable: "cover", ascending: false })
         .order("id", { referencedTable: "cover" })
         .limit(1, { referencedTable: "cover" })
@@ -514,10 +517,96 @@ async function write(req: Request) {
       );
     }
   }
-  if (action === "album")
+  if (action === "album") {
+    const parent = field("parent_id");
+    if (parent && !uuid.test(parent))
+      return fail("Choose a valid parent album.");
     return done(
-      db.from("albums").insert({ family_id: space, title: field("title") }),
+      db.from("albums").insert({
+        family_id: space,
+        title: field("title"),
+        ...(parent ? { parent_id: parent } : {}),
+      }),
     );
+  }
+  if (action === "editAlbum") {
+    if (!owner && role !== "admin") return fail("Admin access required.", 403);
+    const title = field("title"),
+      parent = field("parent_id");
+    if (!uuid.test(id)) return fail("Choose an album.");
+    if (!title || title.length > 100)
+      return fail("Enter an album title of 1 to 100 characters.");
+    if (parent && (!uuid.test(parent) || parent === id))
+      return fail("Choose a valid parent album.");
+    const [{ data: pendingTransfer }, albums] = await Promise.all([
+      adminDb
+        .from("drives")
+        .select("id")
+        .eq("family_id", space)
+        .eq("active", false)
+        .maybeSingle()
+        .throwOnError(),
+      list(
+        adminDb
+          .from("albums")
+          .select("id,title,parent_id")
+          .eq("family_id", space)
+          .order("id"),
+      ),
+    ]);
+    if (pendingTransfer)
+      return fail("Finish or cancel the ownership transfer first.");
+    const currentAlbum = albums.find((a) => a.id === id);
+    if (!currentAlbum) return fail("Album unavailable.", 404);
+    if (parent) {
+      const descendants = albumDescendants(albums, id);
+      if (!albums.some((a) => a.id === parent) || descendants.has(parent))
+        return fail("Choose a valid parent album.");
+      const depth = albumChain(albums, parent).length;
+      const original = albumChain(albums, id).length;
+      if (
+        depth > 20 ||
+        [...descendants].some(
+          (child) => depth + albumChain(albums, child).length - original > 20,
+        )
+      )
+        return fail("Choose a parent closer to the top level.");
+    }
+    const targetParent = parent || null;
+    if (
+      albums.some(
+        (a) =>
+          a.id !== id &&
+          (a.parent_id || null) === targetParent &&
+          a.title === title,
+      )
+    )
+      return fail("That entry already exists.");
+    const row = await driveRow(space);
+    if (
+      (currentAlbum.parent_id || null) === targetParent &&
+      currentAlbum.title === title
+    )
+      return json(true);
+    if (row && !row.secret)
+      return fail("Reconnect Drive before editing albums.");
+    if (row?.secret) {
+      const files = await connectDrive(row);
+      await files.moveAlbumFolder(
+        row.root,
+        id,
+        title,
+        parent ? albumChain(albums, parent) : [],
+      );
+    }
+    return done(
+      db
+        .from("albums")
+        .update({ title, parent_id: targetParent })
+        .eq("family_id", space)
+        .eq("id", id),
+    );
+  }
   if (
     action === "setAlbums" ||
     (action === "invite" && field("role") === "contributor")
@@ -671,12 +760,21 @@ async function write(req: Request) {
     return response;
   }
   if (action === "upload" || action === "stage") {
-    const { data: album } = await db
-      .from("albums")
-      .select("id,title")
-      .eq("family_id", space)
-      .eq("id", id)
-      .maybeSingle();
+    const [{ data: album }, familyAlbums] = await Promise.all([
+      db
+        .from("albums")
+        .select("id,title,parent_id")
+        .eq("family_id", space)
+        .eq("id", id)
+        .maybeSingle(),
+      list(
+        adminDb
+          .from("albums")
+          .select("id,title,parent_id")
+          .eq("family_id", space)
+          .order("id"),
+      ),
+    ]);
     if (!album) return fail("Please choose an existing album.");
     if (!row?.secret)
       return fail("Ask the family owner to connect Google Drive first.");
@@ -725,9 +823,10 @@ async function write(req: Request) {
     const key = crypto.randomUUID(),
       thumb = paths(key)[1];
     const files = await connectDrive(row);
+    const chain = albumChain(familyAlbums, album.id);
     const pair = await files.pair(
       row,
-      album,
+      chain.length ? chain : album,
       key,
       written || photo.taken_at || new Date().toISOString(),
       bytes,

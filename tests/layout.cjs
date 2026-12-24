@@ -174,7 +174,7 @@ module.exports = async function layouts(browser, origin) {
     for (const [name, label] of [
       ["Manage family", "family"],
       ["Storage & recovery", "storage"],
-      ["New album", "new"],
+      ["New sub-album", "new"],
       ["Share album", "sharing"],
       ["Add Photos", "upload"],
     ]) {

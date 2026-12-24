@@ -95,6 +95,7 @@ export async function connectDrive(row: Drive | null, reuse = false) {
 }
 const base = "https://www.googleapis.com/drive/v3/";
 const uploadBase = "https://www.googleapis.com/upload/drive/v3/files";
+type AlbumFolder = { title: string; id: string };
 const folderType = "application/vnd.google-apps.folder";
 const fields =
   "id,name,shared,ownedByMe,trashed,mimeType,parents,appProperties";
@@ -216,6 +217,50 @@ export class Files {
       this.createFolder(name, parent, { album: tag })
     );
   }
+  async albumFolder(root: string, chain: AlbumFolder[]) {
+    if (!chain.length) throw Error("An album is required");
+    let parent = root;
+    for (const album of chain)
+      parent = await this.folder(album.title, parent, album.id);
+    return parent;
+  }
+  private async checkAlbumPath(id: string, root: string) {
+    const seen = new Set<string>();
+    let first;
+    while (id !== root && !seen.has(id)) {
+      seen.add(id);
+      const folder = await this.check(id);
+      if (!folder.appProperties?.album || folder.parents?.length !== 1) break;
+      first ??= folder;
+      id = folder.parents[0];
+    }
+    if (!first || id !== root)
+      throw Error("Folder is outside this family archive");
+    return first;
+  }
+  async moveAlbumFolder(
+    root: string,
+    tag: string,
+    title: string,
+    parents: AlbumFolder[],
+  ) {
+    await this.check(root);
+    const id = await this.findFolder("album", tag);
+    // Empty albums have no Drive folder until the first upload.
+    if (!id) return;
+    const source = await this.checkAlbumPath(id, root);
+    const destination = parents.length
+      ? await this.albumFolder(root, parents)
+      : root;
+    if (source.name !== title)
+      await this.request("files/" + id + "?fields=id", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: title }),
+      });
+    if (source.parents[0] !== destination)
+      await this.reparent(id, source.parents[0], destination);
+  }
   async move(root: string, parent: string) {
     const family = await this.check(root);
     // Older installations stored one family folder without a container.
@@ -265,9 +310,9 @@ export class Files {
       throw Error("Check photo permissions in Drive");
     const [from] = file.parents;
     if (from === destination) return;
-    const source = await this.check(from);
-    if (!source.appProperties?.album || !source.parents?.includes(root))
-      throw Error("Photo is outside this family archive");
+    await this.checkAlbumPath(from, root).catch(() => {
+      throw Error("Photo is outside this family archive or inaccessible");
+    });
     await this.reparent(id, from, destination);
   }
   async snapshots(parent: string, drive: string) {
@@ -383,14 +428,17 @@ export class Files {
   }
   async pair(
     row: Drive,
-    album: { title: string; id: string },
+    album: AlbumFolder | AlbumFolder[],
     id: string,
     date: string,
     bytes: Buffer,
     type: string,
     jpeg: Buffer,
   ) {
-    const folder = await this.folder(album.title, row.root, album.id);
+    const folder = await this.albumFolder(
+      row.root,
+      Array.isArray(album) ? album : [album],
+    );
     const stem = date.slice(0, 10) + " - " + id;
     const original = await this.upload(
       folder,

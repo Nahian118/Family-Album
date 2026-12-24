@@ -24,6 +24,7 @@ import {
   Share2,
   CloudUpload,
   Images,
+  Pencil,
 } from "lucide-react";
 import {
   Family,
@@ -33,6 +34,14 @@ import {
   inlineLimit,
   maxSize,
 } from "../lib/types";
+import {
+  albumAncestors,
+  albumChildren,
+  albumDescendants,
+  albumPath,
+  albumStats,
+  treeOrderAlbums,
+} from "../lib/albums";
 import { zipParts, pictures } from "../lib/export";
 import { MemoryFields, type Draft } from "./MemoryFields";
 import { dayLabel, memoryDay } from "../lib/memory";
@@ -544,7 +553,7 @@ export default function Album() {
           el.closest("details")?.removeAttribute("open");
           const move = action === "movePhoto";
           const destination = String(form.get("destination"));
-          const title = data?.albums.find((a) => a.id === destination)?.title;
+          const title = data ? albumPath(data.albums, destination) : "";
           if (move) {
             const link = await post("audience", destination);
             const guest = link.shared && link.future;
@@ -675,6 +684,12 @@ export default function Album() {
           el.reset();
           return;
         }
+        if (action === "editAlbum") {
+          show("");
+          await refresh(family, id);
+          notice("Album updated.");
+          return;
+        }
         if (action === "invite" || action === "setAlbums") {
           savedAccess((n) => n + 1);
           notice(
@@ -691,9 +706,16 @@ export default function Album() {
     if (confirm(label))
       run(async () => {
         await post(action, id);
-        if (action === "deleteAlbum") select("");
+        const nextAlbum =
+          action === "deleteAlbum"
+            ? current?.parent_id &&
+              data?.albums.some((a) => a.id === current.parent_id)
+              ? current.parent_id
+              : ""
+            : album;
+        if (action === "deleteAlbum") select(nextAlbum);
         view("");
-        await refresh(family, action === "deleteAlbum" ? "" : album);
+        await refresh(family, nextAlbum);
       });
   }
   function add(list: FileList | null) {
@@ -878,7 +900,7 @@ export default function Album() {
   const newAlbum = (
     <button className="outline" onClick={() => open("album")}>
       <Plus size={17} />
-      New album
+      {current ? "New sub-album" : "New album"}
     </button>
   );
   const grants = data.accessList?.filter((g) => g.family_id === family) ?? [];
@@ -896,6 +918,67 @@ export default function Album() {
     );
   }
   const collection = contributor ? "Shared with me" : "All Memories";
+  const allAlbums = data.albums;
+  const orderedAlbums = treeOrderAlbums(allAlbums);
+  const shelfAlbums = albumChildren(allAlbums, "");
+  const childAlbums = current ? albumChildren(allAlbums, current.id) : [];
+  const ancestors = current ? albumAncestors(allAlbums, current.id) : [];
+  const subAlbumCount = allAlbums.length - shelfAlbums.length;
+  const visibleAlbums = shelf ? shelfAlbums : childAlbums;
+  const excludedParents = current
+    ? new Set([current.id, ...albumDescendants(allAlbums, current.id)])
+    : new Set<string>();
+  const renderAlbumCard = (a: Family["albums"][number], i: number) => {
+    const stats = albumStats(allAlbums, a.id);
+    const cover = stats.cover;
+    const grant = grants.find((g) => g.album_id === a.id);
+    return (
+      <button
+        key={a.id}
+        className="album-stack"
+        aria-label={a.title}
+        onClick={() => browse(a.id)}
+      >
+        <div className="stack-paper">
+          <div className="photo-frame" data-rotation={cover?.rotation}>
+            {cover ? (
+              <CachedPhoto
+                key={cover.id}
+                photo={cover}
+                cache={cache}
+                thumb
+                eager={i < 4}
+              />
+            ) : (
+              <BookOpen size={32} strokeWidth={1.25} />
+            )}
+          </div>
+        </div>
+        <span>{a.title}</span>
+        <small>
+          {stats.childCount > 0 ? (
+            <>
+              {stats.childCount +
+                (stats.childCount === 1 ? " sub-album" : " sub-albums")}
+              {stats.totalPhotos > 0 &&
+                " · " +
+                  stats.totalPhotos +
+                  (stats.totalPhotos === 1 ? " photo" : " photos")}
+            </>
+          ) : stats.directPhotos === 0 ? (
+            "Empty album"
+          ) : (
+            stats.directPhotos +
+            (stats.directPhotos === 1 ? " photo" : " photos")
+          )}
+          {data.links?.includes(a.id) && (
+            <Share2 size={13} aria-label="Shared album" />
+          )}
+        </small>
+        {grant && <small>{duration(grant.valid_until)}</small>}
+      </button>
+    );
+  };
   return (
     <>
       <header>
@@ -973,23 +1056,49 @@ export default function Album() {
           </div>
         )}
         {!shelf && (
-          <button className="back-albums" onClick={() => browse("")}>
-            <ArrowLeft size={17} />
-            {collection}
-          </button>
+          <nav className="album-breadcrumbs" aria-label="Album navigation">
+            <button className="back-albums" onClick={() => browse("")}>
+              <ArrowLeft size={17} />
+              {collection}
+            </button>
+            {ancestors.map((anc) => (
+              <span key={anc.id} className="breadcrumb-item">
+                <span aria-hidden="true">/</span>
+                <button
+                  className="breadcrumb-link"
+                  onClick={() => browse(anc.id)}
+                >
+                  {anc.title}
+                </button>
+              </span>
+            ))}
+          </nav>
         )}
         <div className="album-heading">
           <div>
             <h1>{current?.title || (shelf ? collection : "All photos")}</h1>
             <p>
               {shelf
-                ? data.albums.length +
-                  (data.albums.length === 1 ? " album" : " albums")
+                ? shelfAlbums.length +
+                  (shelfAlbums.length === 1 ? " album" : " albums") +
+                  (subAlbumCount > 0
+                    ? " · " +
+                      subAlbumCount +
+                      (subAlbumCount === 1 ? " sub-album" : " sub-albums")
+                    : "")
                 : navigating
                   ? "Loading photos…"
-                  : total +
-                    (total === 1 ? " photo" : " photos") +
-                    " · Latest uploads first"}
+                  : childAlbums.length > 0
+                    ? childAlbums.length +
+                      (childAlbums.length === 1
+                        ? " sub-album"
+                        : " sub-albums") +
+                      (total > 0
+                        ? " · " + total + (total === 1 ? " photo" : " photos")
+                        : "")
+                    : total +
+                      (total === 1 ? " photo" : " photos") +
+                      " · Latest uploads first"}
             </p>
             {contributor && !shelf && (
               <div className="mt-2">
@@ -1024,6 +1133,12 @@ export default function Album() {
               )}
               {admin && newAlbum}
               {current && admin && (
+                <button className="outline" onClick={() => open("editAlbum")}>
+                  <Pencil size={17} />
+                  Edit album
+                </button>
+              )}
+              {current && admin && (
                 <button className="outline" onClick={() => open("share")}>
                   <Share2 size={17} />
                   Share album
@@ -1036,7 +1151,9 @@ export default function Album() {
                   onClick={() => download()}
                 >
                   <Download size={18} />
-                  Download ZIP
+                  {childAlbums.length
+                    ? "Download direct photos"
+                    : "Download ZIP"}
                 </button>
               )}
               {current && admin && (
@@ -1047,7 +1164,9 @@ export default function Album() {
                     remove(
                       "deleteAlbum",
                       album,
-                      "Remove this album and delete its comments? Drive files will move to Trash.",
+                      childAlbums.length > 0
+                        ? "Remove this album, its sub-albums, and delete their comments? Drive files will move to Trash."
+                        : "Remove this album and delete its comments? Drive files will move to Trash.",
                     )
                   }
                 >
@@ -1059,52 +1178,15 @@ export default function Album() {
           )}
         </div>
         {!panel && !photo && status}
-        {shelf && data.albums.length > 0 ? (
-          <section className="album-shelf" aria-label="Albums">
-            {data.albums.map((a, i) => {
-              const cover = a.cover?.[0];
-              const count = a.stats?.[0]?.count ?? 0;
-              const grant = grants.find((g) => g.album_id === a.id);
-              return (
-                <button
-                  key={a.id}
-                  className="album-stack"
-                  aria-label={a.title}
-                  onClick={() => browse(a.id)}
-                >
-                  <div className="stack-paper">
-                    <div
-                      className="photo-frame"
-                      data-rotation={cover?.rotation}
-                    >
-                      {cover ? (
-                        <CachedPhoto
-                          key={cover.id}
-                          photo={cover}
-                          cache={cache}
-                          thumb
-                          eager={i < 4}
-                        />
-                      ) : (
-                        <BookOpen size={32} strokeWidth={1.25} />
-                      )}
-                    </div>
-                  </div>
-                  <span>{a.title}</span>
-                  <small>
-                    {count === 0
-                      ? "Empty album"
-                      : count + (count === 1 ? " photo" : " photos")}
-                    {data.links?.includes(a.id) && (
-                      <Share2 size={13} aria-label="Shared album" />
-                    )}
-                  </small>
-                  {grant && <small>{duration(grant.valid_until)}</small>}
-                </button>
-              );
-            })}
+        {visibleAlbums.length > 0 && (
+          <section
+            className="album-shelf"
+            aria-label={shelf ? "Albums" : "Sub-albums"}
+          >
+            {visibleAlbums.map(renderAlbumCard)}
           </section>
-        ) : navigating ? (
+        )}
+        {!shelf && navigating ? (
           <div className="photo-grid" aria-busy="true">
             {[0, 1, 2, 3].map((i) => (
               <div
@@ -1113,25 +1195,36 @@ export default function Album() {
               />
             ))}
           </div>
-        ) : shelf || !photos.length ? (
+        ) : (shelf && shelfAlbums.length === 0) ||
+          (!shelf && childAlbums.length === 0 && !photos.length) ? (
           <div className="empty">
             <BookOpen size={42} />
             <h2>Your first memory goes here</h2>
             {upload}
           </div>
         ) : (
-          <div className="photo-grid">
-            {photos.map((p, i) => (
-              <PhotoCard
-                key={p.id}
-                photo={p}
-                cache={cache}
-                editable={editable(p)}
-                eager={i < 4}
-                open={openPhoto}
-              />
-            ))}
-          </div>
+          !shelf &&
+          photos.length > 0 && (
+            <>
+              {childAlbums.length > 0 && (
+                <h2 className="photos-subheading">
+                  Photos in {current?.title}
+                </h2>
+              )}
+              <div className="photo-grid">
+                {photos.map((p, i) => (
+                  <PhotoCard
+                    key={p.id}
+                    photo={p}
+                    cache={cache}
+                    editable={editable(p)}
+                    eager={i < 4}
+                    open={openPhoto}
+                  />
+                ))}
+              </div>
+            </>
+          )
         )}
         {!shelf && !navigating && photos.length < total && (
           <button
@@ -1160,17 +1253,58 @@ export default function Album() {
           )}
           {panel === "album" && (
             <form onSubmit={submit("album")}>
-              <h2>New album</h2>
+              <h2>{current ? "New sub-album" : "New album"}</h2>
               <label>
                 Album title
                 <input
                   required
                   name="title"
                   maxLength={100}
-                  placeholder="Summer reunion"
+                  placeholder={current ? "Eid 2026" : "Summer reunion"}
                 />
               </label>
+              {allAlbums.length > 0 && (
+                <label>
+                  Parent album
+                  <select name="parent_id" defaultValue={current?.id || ""}>
+                    <option value="">None (top-level album)</option>
+                    {orderedAlbums.map(({ album: item, path }) => (
+                      <option key={item.id} value={item.id}>
+                        {path}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button className="primary">Create album</button>
+            </form>
+          )}
+          {panel === "editAlbum" && current && admin && (
+            <form onSubmit={submit("editAlbum", current.id)}>
+              <h2>Edit album</h2>
+              <label>
+                Album title
+                <input
+                  required
+                  name="title"
+                  maxLength={100}
+                  defaultValue={current.title}
+                />
+              </label>
+              <label>
+                Parent album
+                <select name="parent_id" defaultValue={current.parent_id || ""}>
+                  <option value="">None (top-level album)</option>
+                  {orderedAlbums
+                    .filter(({ album: item }) => !excludedParents.has(item.id))
+                    .map(({ album: item, path }) => (
+                      <option key={item.id} value={item.id}>
+                        {path}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button className="primary">Save album</button>
             </form>
           )}
           {panel === "family" && admin && (
@@ -1193,7 +1327,7 @@ export default function Album() {
                         })
                       }
                     >
-                      <span>{a.title}</span>
+                      <span>{albumPath(allAlbums, a.id)}</span>
                       <span>Manage link</span>
                     </button>
                   ))}
@@ -1276,9 +1410,9 @@ export default function Album() {
                   <label>
                     Album
                     <select name="album" defaultValue={current?.id}>
-                      {data.albums.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.title}
+                      {orderedAlbums.map(({ album: item, path }) => (
+                        <option key={item.id} value={item.id}>
+                          {path}
                         </option>
                       ))}
                     </select>

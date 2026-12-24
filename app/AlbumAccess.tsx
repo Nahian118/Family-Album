@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Family, AlbumGrant } from "../lib/types";
+import { albumPath, treeOrderAlbums } from "../lib/albums";
 
 export function duration(end: string | null) {
   if (!end) return "Lifetime";
@@ -20,10 +21,14 @@ function day(date: Date) {
 
 function Choice({
   album,
+  label,
+  depth,
   grant,
   initial,
 }: {
   album: Family["albums"][number];
+  label: string;
+  depth: number;
   grant?: AlbumGrant;
   initial: boolean;
 }) {
@@ -33,7 +38,10 @@ function Choice({
   const expired =
     grant?.valid_until && Date.parse(grant.valid_until) <= Date.now();
   return (
-    <div className="grant-choice">
+    <div
+      className="grant-choice"
+      style={depth > 0 ? { marginLeft: Math.min(depth, 4) * 14 } : undefined}
+    >
       <label>
         <input
           type="checkbox"
@@ -43,7 +51,7 @@ function Choice({
           onChange={(e) => check(e.target.checked)}
         />
         <span>
-          {album.title}
+          {label}
           {expired && " · " + duration(grant.valid_until)}
         </span>
       </label>
@@ -54,7 +62,7 @@ function Choice({
               type="checkbox"
               checked={lifetime}
               onChange={(e) => keep(e.target.checked)}
-              aria-label={"Lifetime for " + album.title}
+              aria-label={"Lifetime for " + label}
             />
             Lifetime
           </label>
@@ -65,7 +73,7 @@ function Choice({
                 type="date"
                 required
                 min={day(new Date())}
-                aria-label={"Last day for " + album.title}
+                aria-label={"Last day for " + label}
                 value={end ? day(new Date(end)) : ""}
                 onChange={(e) =>
                   setEnd(
@@ -108,8 +116,10 @@ export function AlbumAccess({
       <>
         {grants.map((g) => (
           <p key={g.id}>
-            {family.albums.find((a) => a.id === g.album_id)?.title} ·{" "}
-            {duration(g.valid_until)}
+            {(albumPath(family.albums, g.album_id) ||
+              family.albums.find((a) => a.id === g.album_id)?.title) +
+              " · " +
+              duration(g.valid_until)}
           </p>
         ))}
         <button className="text-[#91452c] underline" onClick={() => edit(true)}>
@@ -172,6 +182,9 @@ export function AlbumAccess({
       {role === "contributor" && (
         <fieldset className="min-w-0">
           <legend>Choose one or more albums</legend>
+          {family.albums.some((a) => a.parent_id) && (
+            <p>Select each sub-album you want to share separately.</p>
+          )}
           <p>
             Contributors can view previews and upload photos. They can edit or
             delete only their own new uploads.
@@ -181,12 +194,14 @@ export function AlbumAccess({
             set an end date.
           </p>
           {!family.albums.length && <p>Create an album first.</p>}
-          {family.albums.map((album) => {
+          {treeOrderAlbums(family.albums).map(({ album, depth, path }) => {
             const grant = grants.find((g) => g.album_id === album.id);
             return (
               <Choice
                 key={album.id}
                 album={album}
+                label={depth > 0 ? path : album.title}
+                depth={depth}
                 grant={grant}
                 initial={
                   person
