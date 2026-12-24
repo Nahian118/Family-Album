@@ -275,6 +275,7 @@ async function check() {
       1,
     );
     await page.getByText("2 / 2").waitFor();
+    await page.getByLabel("Photo options").click();
     await page.getByText("Edit memory").click();
     await page
       .getByLabel("Caption", { exact: true })
@@ -283,6 +284,7 @@ async function check() {
     await page.getByText("Save memory").click();
     await page.locator("dialog").getByText("30 January 1998").waitFor();
     await page.locator(".print").getByText("First Eid together").waitFor();
+    await page.getByLabel("Photo options").click();
     await page.locator("dialog").getByText("Add Photos").click();
     await page.locator("[type=file]").setInputFiles([
       {
@@ -341,13 +343,17 @@ async function check() {
       id: String(i + 1),
       caption: "Page item " + (i + 1),
     }));
+    await page.getByText("All Memories", { exact: true }).click();
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
     await page.getByText("Load more photos", { exact: false }).waitFor();
     assert.equal(await page.locator(".print").count(), 30);
-    await page.locator(".print").last().click();
+    await page.locator(".load-more").scrollIntoViewIfNeeded();
+    await page.locator(".print").nth(32).waitFor();
+    await page.locator(".print").nth(29).click();
     await page.getByLabel("Next photo").click();
     await page.getByText("31 / 33").waitFor();
     await page.keyboard.press("Escape");
+    await page.getByText("All Memories", { exact: true }).click();
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
     await page.getByText("Load more photos", { exact: false }).waitFor();
     const [fullAlbum] = await Promise.all([

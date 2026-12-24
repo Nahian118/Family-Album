@@ -92,7 +92,7 @@ export function CachedPhoto({
   ready,
   failed,
 }: {
-  photo: Photo;
+  photo: Pick<Photo, "id"> & Partial<Pick<Photo, "caption">>;
   cache: PhotoCache;
   thumb?: boolean;
   eager?: boolean;

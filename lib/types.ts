@@ -46,7 +46,12 @@ export type Family = {
   };
   me: { id: string; email: string; admin: boolean };
   profile: Person | null;
-  albums: { id: string; title: string }[];
+  albums: {
+    id: string;
+    title: string;
+    cover: { id: string; rotation: number }[];
+    stats: { count: number }[];
+  }[];
   photos: Photo[];
   invites: { email: string; role: string; expires_at: string | null }[];
 };

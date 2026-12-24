@@ -23,9 +23,7 @@ import {
   ArrowLeft,
   Share2,
   CloudUpload,
-  RotateCcw,
-  RotateCw,
-  FolderInput,
+  Images,
 } from "lucide-react";
 import {
   Family,
@@ -43,6 +41,7 @@ import Storage from "./Storage";
 import { AlbumAccess, duration } from "./AlbumAccess";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
+import PhotoDetails from "./PhotoDetails";
 function date(s: string) {
   return new Date(s).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -50,9 +49,7 @@ function date(s: string) {
     year: "numeric",
   });
 }
-function url(p: Photo) {
-  return "/api?photo=" + p.id;
-}
+
 async function api(path = "", body?: FormData, signal?: AbortSignal) {
   const res = await fetch(
     "/api" + path,
@@ -194,6 +191,7 @@ export default function Album() {
     [error, warn] = useState(""),
     [busy, work] = useState(""),
     [files, choose] = useState<Draft[]>([]);
+  const shelf = album === "";
   const current = data?.albums?.find((a) => a.id === album);
   const photos = (data?.photos || []).filter(
     (p) => !current || p.album_id === album,
@@ -241,6 +239,15 @@ export default function Album() {
   async function browse(id: string) {
     if (busy) return;
     navigation.current?.abort();
+    if (!id) {
+      select("");
+      loadingAlbum(false);
+      warn("");
+      notice("");
+      nextPart(null);
+      window.scrollTo(0, 0);
+      return;
+    }
     const controller = new AbortController();
     navigation.current = controller;
     if (!navigating) loadedAlbum.current = album;
@@ -251,12 +258,13 @@ export default function Album() {
     nextPart(null);
     try {
       const result = await api(
-        "?family=" + family + "&album=" + id + "&page",
+        "?family=" + family + "&album=" + (id === "all" ? "" : id) + "&page",
         undefined,
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      if (id) updateLink(id, result.shared);
+      if (id !== "all") updateLink(id, result.shared);
+      window.scrollTo(0, 0);
       set((prev) =>
         prev ? { ...prev, photos: result.photos, total: result.total } : prev,
       );
@@ -270,7 +278,14 @@ export default function Album() {
     }
   }
   const page = (offset: number) =>
-    api("?family=" + family + "&album=" + album + "&page&offset=" + offset);
+    api(
+      "?family=" +
+        family +
+        "&album=" +
+        (current?.id || "") +
+        "&page&offset=" +
+        offset,
+    );
   function more(advance = false) {
     run(async () => {
       const result = await page(photos.length);
@@ -287,6 +302,24 @@ export default function Album() {
       if (advance) view(added[0].id);
     });
   }
+  const nextPage = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = nextPage.current;
+    if (!button || busy || error || panel || focus || navigating || shelf)
+      return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          observer.disconnect();
+          button.click();
+        }
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [photos.length, total, busy, error, panel, focus, navigating, shelf]);
+
   function post(action: string, id = "", body = new FormData()) {
     body.set("family", family);
     body.set("action", action);
@@ -300,8 +333,11 @@ export default function Album() {
     const next = await api(
       "?family=" +
         encodeURIComponent(space) +
-        "&album=" +
-        encodeURIComponent(target),
+        (!target
+          ? "&shelf"
+          : target === "all"
+            ? ""
+            : "&album=" + encodeURIComponent(target)),
     );
     set(next);
     if (next.current)
@@ -505,6 +541,7 @@ export default function Album() {
         form = new FormData(el);
       run(async () => {
         if (action === "movePhoto" || action === "syncPhoto") {
+          el.closest("details")?.removeAttribute("open");
           const move = action === "movePhoto";
           const destination = String(form.get("destination"));
           const title = data?.albums.find((a) => a.id === destination)?.title;
@@ -858,7 +895,7 @@ export default function Album() {
           )))
     );
   }
-  const canEdit = photo && editable(photo);
+  const collection = contributor ? "Shared with me" : "All Memories";
   return (
     <>
       <header>
@@ -935,38 +972,26 @@ export default function Album() {
             )}
           </div>
         )}
-        <nav className="album-tabs" aria-label="Albums">
-          <button className={!current ? "tab" : ""} onClick={() => browse("")}>
-            {contributor ? "Shared with me" : "All Memories"}
+        {!shelf && (
+          <button className="back-albums" onClick={() => browse("")}>
+            <ArrowLeft size={17} />
+            {collection}
           </button>
-          {data.albums.map((a) => (
-            <button
-              className={album === a.id ? "tab" : ""}
-              key={a.id}
-              onClick={() => browse(a.id)}
-            >
-              <span title={a.title}>{a.title}</span>
-              {data.links?.includes(a.id) && (
-                <Share2 size={15} aria-label="Shared album" />
-              )}
-            </button>
-          ))}
-        </nav>
+        )}
         <div className="album-heading">
           <div>
-            <h1>
-              {current?.title ||
-                (contributor ? "Shared with me" : "All Memories")}
-            </h1>
+            <h1>{current?.title || (shelf ? collection : "All photos")}</h1>
             <p>
-              {navigating
-                ? "Loading photos…"
-                : total +
-                  " " +
-                  (total === 1 ? "photo" : "photos") +
-                  " · Latest uploads first"}
+              {shelf
+                ? data.albums.length +
+                  (data.albums.length === 1 ? " album" : " albums")
+                : navigating
+                  ? "Loading photos…"
+                  : total +
+                    (total === 1 ? " photo" : " photos") +
+                    " · Latest uploads first"}
             </p>
-            {contributor && (
+            {contributor && !shelf && (
               <div className="mt-2">
                 <p>
                   You can add photos and edit or delete only your own uploads
@@ -987,8 +1012,16 @@ export default function Album() {
               </p>
             )}
           </div>
-          {(admin || (!contributor && current && photos.length > 0)) && (
+          {((shelf && data.albums.length > 0) ||
+            admin ||
+            (!contributor && current && photos.length > 0)) && (
             <div className="album-tools">
+              {shelf && data.albums.length > 0 && (
+                <button className="outline" onClick={() => browse("all")}>
+                  <Images size={17} />
+                  All photos
+                </button>
+              )}
               {admin && newAlbum}
               {current && admin && (
                 <button className="outline" onClick={() => open("share")}>
@@ -1026,7 +1059,52 @@ export default function Album() {
           )}
         </div>
         {!panel && !photo && status}
-        {navigating ? (
+        {shelf && data.albums.length > 0 ? (
+          <section className="album-shelf" aria-label="Albums">
+            {data.albums.map((a, i) => {
+              const cover = a.cover?.[0];
+              const count = a.stats?.[0]?.count ?? 0;
+              const grant = grants.find((g) => g.album_id === a.id);
+              return (
+                <button
+                  key={a.id}
+                  className="album-stack"
+                  aria-label={a.title}
+                  onClick={() => browse(a.id)}
+                >
+                  <div className="stack-paper">
+                    <div
+                      className="photo-frame"
+                      data-rotation={cover?.rotation}
+                    >
+                      {cover ? (
+                        <CachedPhoto
+                          key={cover.id}
+                          photo={cover}
+                          cache={cache}
+                          thumb
+                          eager={i < 4}
+                        />
+                      ) : (
+                        <BookOpen size={32} strokeWidth={1.25} />
+                      )}
+                    </div>
+                  </div>
+                  <span>{a.title}</span>
+                  <small>
+                    {count === 0
+                      ? "Empty album"
+                      : count + (count === 1 ? " photo" : " photos")}
+                    {data.links?.includes(a.id) && (
+                      <Share2 size={13} aria-label="Shared album" />
+                    )}
+                  </small>
+                  {grant && <small>{duration(grant.valid_until)}</small>}
+                </button>
+              );
+            })}
+          </section>
+        ) : navigating ? (
           <div className="photo-grid" aria-busy="true">
             {[0, 1, 2, 3].map((i) => (
               <div
@@ -1035,7 +1113,7 @@ export default function Album() {
               />
             ))}
           </div>
-        ) : !photos.length ? (
+        ) : shelf || !photos.length ? (
           <div className="empty">
             <BookOpen size={42} />
             <h2>Your first memory goes here</h2>
@@ -1055,9 +1133,10 @@ export default function Album() {
             ))}
           </div>
         )}
-        {!navigating && photos.length < total && (
+        {!shelf && !navigating && photos.length < total && (
           <button
             disabled={!!busy}
+            ref={nextPage}
             className="outline load-more"
             onClick={() => more()}
           >
@@ -1296,169 +1375,26 @@ export default function Album() {
               {index + 1} / {total}
             </small>
           </div>
-          <aside key={photo.id}>
-            <h2>{data.albums.find((a) => a.id === photo.album_id)?.title}</h2>
-            <strong>{photo.profiles.display_name}</strong> ·{" "}
-            {photo.profiles.relationship}
-            {(photo.memory_date || photo.taken_at) && (
-              <p>Uploaded {date(photo.created_at)}</p>
-            )}
-            <h3 className="mt-4">
-              {dayLabel(
-                memoryDay(photo),
-                !photo.memory_date && !photo.taken_at,
-              )}
-            </h3>
-            <p className="memory-story">
-              {photo.caption || "No memory written yet"}
-            </p>
-            {canEdit ? (
-              <details>
-                <summary>
-                  {photo.caption ? "Edit memory" : "Write a memory"}
-                </summary>
-                <form onSubmit={submit("caption", photo.id)}>
-                  <textarea
-                    aria-label="Caption"
-                    required
-                    placeholder="Write a memory…"
-                    name="caption"
-                    defaultValue={photo.caption}
-                    maxLength={500}
-                  />
-                  <label>
-                    Memory date
-                    <input
-                      type="date"
-                      name="memory_date"
-                      max="9999-12-31"
-                      defaultValue={photo.memory_date || ""}
-                    />
-                  </label>
-                  <small>
-                    Leave blank to use{" "}
-                    {photo.taken_at
-                      ? "the camera date (" + dayLabel(photo.taken_at) + ")"
-                      : "the upload date"}
-                    .
-                  </small>
-                  <button className="outline" disabled={!!busy}>
-                    Save memory
-                  </button>
-                </form>
-              </details>
-            ) : null}
-            {admin && (
-              <div className="organize">
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    className="outline"
-                    disabled={!!busy}
-                    onClick={() => rotate(photo, -90)}
-                  >
-                    <RotateCcw size={17} /> Rotate left
-                  </button>
-                  <button
-                    className="outline"
-                    disabled={!!busy}
-                    onClick={() => rotate(photo, 90)}
-                  >
-                    <RotateCw size={17} /> Rotate right
-                  </button>
-                </div>
-                {photo.drive_sync_pending ? (
-                  <form onSubmit={submit("syncPhoto", photo.id)}>
-                    <p>Drive folder sync is pending.</p>
-                    <button className="outline" disabled={!!busy}>
-                      Retry Drive sync
-                    </button>
-                  </form>
-                ) : (
-                  <details>
-                    <summary>Move to album</summary>
-                    {data.albums.length < 2 ? (
-                      <p>Create another album first.</p>
-                    ) : (
-                      <form onSubmit={submit("movePhoto", photo.id)}>
-                        <input
-                          type="hidden"
-                          name="source"
-                          value={photo.album_id}
-                        />
-                        <select
-                          required
-                          aria-label="Destination album"
-                          name="destination"
-                          defaultValue=""
-                        >
-                          <option value="" disabled>
-                            Choose an album
-                          </option>
-                          {data.albums
-                            .filter((a) => a.id !== photo.album_id)
-                            .map((a) => (
-                              <option key={a.id} value={a.id}>
-                                {a.title}
-                              </option>
-                            ))}
-                        </select>
-                        <button className="primary" disabled={!!busy}>
-                          <FolderInput size={17} />
-                          Move photo
-                        </button>
-                      </form>
-                    )}
-                  </details>
-                )}
-              </div>
-            )}
-            <div className="photo-tools">
-              {!contributor && (
-                <a className="outline" download href={url(photo) + "&download"}>
-                  <Download size={17} />
-                  Download
-                </a>
-              )}
-              {canEdit && (
-                <button
-                  aria-label="Delete photo"
-                  onClick={() =>
-                    remove(
-                      "deletePhoto",
-                      photo.id,
-                      "Remove this photo and delete its comments? Drive files will move to Trash.",
-                    )
-                  }
-                >
-                  <Trash2 size={18} />
-                </button>
-              )}
-              {upload}
-            </div>
+          <PhotoDetails
+            key={photo.id}
+            photo={photo}
+            data={data}
+            notes={notes}
+            busy={!!busy}
+            editable={editable(photo)}
+            submit={submit}
+            rotate={rotate}
+            add={() => open("upload")}
+            remove={() =>
+              remove(
+                "deletePhoto",
+                photo.id,
+                "Remove this photo and delete its comments? Drive files will move to Trash.",
+              )
+            }
+          >
             {status}
-            {!contributor && (
-              <>
-                <h3>Family comments</h3>
-                {notes.map((n) => (
-                  <div key={n.id} className="my-4">
-                    <strong>{n.profiles.display_name}</strong>
-                    <small> · {date(n.created_at)}</small>
-                    <p>{n.body}</p>
-                  </div>
-                ))}
-                <form onSubmit={submit("comment", photo.id)}>
-                  <textarea
-                    required
-                    name="body"
-                    placeholder="Write a comment…"
-                    aria-label="Comment"
-                    maxLength={1500}
-                  />
-                  <button className="primary">Post comment</button>
-                </form>
-              </>
-            )}
-          </aside>
+          </PhotoDetails>
         </Modal>
       )}
     </>

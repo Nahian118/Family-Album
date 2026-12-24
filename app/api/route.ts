@@ -266,12 +266,15 @@ async function read(req: Request) {
     list(
       db
         .from("albums")
-        .select("id,title")
+        .select("id,title,cover:photos(id,rotation),stats:photos(count)")
+        .order("created_at", { referencedTable: "cover", ascending: false })
+        .order("id", { referencedTable: "cover" })
+        .limit(1, { referencedTable: "cover" })
         .eq("family_id", space)
         .order("created_at", { ascending: false })
         .order("id"),
     ),
-    feed(space),
+    params.has("shelf") ? { data: [], count: 0, error: null } : feed(space),
     me.admin
       ? list(
           db

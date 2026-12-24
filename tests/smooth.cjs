@@ -84,6 +84,7 @@ module.exports = async function smooth(browser, origin) {
       return route.fulfill({ json: data });
     });
     await page.goto(origin + "/");
+    await page.locator(".album-stack").first().click();
     await page.locator(".print").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     const positions = () =>

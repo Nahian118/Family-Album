@@ -40,7 +40,11 @@ module.exports = async function layouts(browser, origin) {
     drive: { connected: true, account: email, folder: "Family Albums" },
     me: { id: "1", admin: true, email: "owner@example.com" },
     invites: [{ email, role: "admin" }],
-    albums,
+    albums: albums.map((a, i) => ({
+      ...a,
+      cover: i ? [] : [photos[5]],
+      stats: [{ count: i ? 0 : photos.length }],
+    })),
     photos,
     links: ["a1"],
   };
@@ -61,7 +65,7 @@ module.exports = async function layouts(browser, origin) {
         const nodes = [
           document.documentElement,
           ...document.querySelectorAll(
-            "dialog[open],dialog[open] aside,form,fieldset,header,.viewer,.storage-card,main,.wrap,.print,.family-row,.album-tools,.family-tools",
+            "dialog[open],dialog[open] aside,form,fieldset,header,.viewer,.storage-card,main,.wrap,.album-stack,.photo-options,.print,.family-row,.album-tools,.family-tools",
           ),
         ];
         return nodes
@@ -148,6 +152,12 @@ module.exports = async function layouts(browser, origin) {
     await page.getByPlaceholder("Uncle Rahim").fill("Aunt Sara");
     await page.getByPlaceholder("Uncle", { exact: true }).fill("Aunt");
     await click("Open album");
+    await page.locator(".album-stack").first().waitFor();
+    assert.equal(await page.locator(".album-stack").count(), albums.length);
+    assert.equal(await page.locator(".print").count(), 0);
+    assert.equal(await page.getByText("Empty album").count(), 4);
+    await check("shelf");
+    await click("All photos");
     await page.locator(".print").first().waitFor();
     await page.waitForFunction(
       () =>
@@ -157,6 +167,7 @@ module.exports = async function layouts(browser, origin) {
     );
     assert.ok(batches.some((ids) => ids.join(",") === "0,1,2,3"));
     await check("timeline");
+    await click("All Memories");
     await click("Reunion");
     await page.getByText("Download ZIP").waitFor();
     await check("album");
@@ -191,8 +202,13 @@ module.exports = async function layouts(browser, origin) {
     await check("spaces");
     await close();
     await page.locator(".print").first().click();
-    await page.getByText("Edit memory").waitFor();
     await check("viewer");
+    await page.getByLabel("Photo options").click();
+    await check("options");
+    const box = await page.locator(".photo-options").boundingBox();
+    assert.ok(
+      box.y >= 0 && box.y + box.height <= page.viewportSize().height + 1,
+    );
     await page.getByText("Edit memory").click();
     await check("edit");
     await close();

@@ -264,15 +264,7 @@ a svg {
   border: 1px solid #d8cfc2;
   background: #fff;
 }
-nav button {
-  white-space: nowrap;
-  padding: 9px 18px;
-  border-radius: 25px;
-}
-.tab {
-  background: #efe2d6;
-  color: #8a432c;
-}
+
 .empty,
 .drop {
   display: grid;
@@ -302,15 +294,6 @@ nav button {
   place-items: center;
   margin-bottom: 14px;
   background: #f4efe7;
-}
-.organize {
-  margin-top: 16px;
-}
-.organize .outline {
-  padding: 9px;
-  font-size: 14px;
-  flex: 1;
-  white-space: nowrap;
 }
 .photo-orientation {
   position: absolute;
@@ -579,10 +562,8 @@ details {
 .family-tools,
 .album-heading,
 .album-tools,
-.photo-tools,
 .share-actions,
-.member-row,
-.album-tabs {
+.member-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -602,21 +583,78 @@ details {
   padding-inline: 0;
   color: var(--clay);
 }
-.album-tabs {
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  padding: 16px 0 8px;
-  scroll-padding-inline: 6px;
+.back-albums {
+  margin-top: 18px;
+  color: var(--clay);
+  padding-inline: 0;
+  font-size: 14px;
 }
-.album-tabs button {
-  flex: none;
-  max-width: min(80%, 320px);
+.album-heading h1 {
+  font-size: clamp(29px, 4vw, 43px);
 }
-.album-tabs span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.album-shelf {
+  @apply grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4;
+  gap: clamp(17px, 3vw, 42px);
+  padding: 10px 5px;
+}
+.album-stack {
+  display: block;
+  min-width: 0;
+  text-align: left;
+  padding: 0;
+  isolation: isolate;
+}
+.album-stack:hover {
+  background: transparent;
+}
+.stack-paper,
+.stack-paper::before,
+.stack-paper::after {
+  border-radius: 4px;
+  box-shadow:
+    0 2px 6px #4a342220,
+    0 0 0 1px #49351e14;
+  background: white;
+}
+.stack-paper {
+  position: relative;
+  padding: clamp(5px, 0.65vw, 10px);
+  margin: 3% 3% 18px;
+}
+.stack-paper::before,
+.stack-paper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  transform: rotate(-4deg);
+  background: #efe4d6;
+}
+.stack-paper::after {
+  transform: rotate(3deg);
+  background: #fffefa;
+}
+.stack-paper .photo-frame {
+  margin: 0;
+  color: #966e51;
+}
+.stack-paper img {
+  object-fit: cover;
+}
+.album-stack > span {
+  display: block;
+  font:
+    500 clamp(16px, 1.8vw, 22px)/1.3 "Lora Variable",
+    Georgia,
+    serif;
+  overflow-wrap: anywhere;
+}
+.album-stack small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  margin-top: 4px;
 }
 .album-heading {
   justify-content: space-between;
@@ -632,30 +670,163 @@ details {
 .album-tools button[aria-label="Delete album"] span {
   display: none;
 }
-.album-tools button,
-.photo-tools :is(a, button) {
+.album-tools button {
   min-height: 46px;
 }
-.album-tools button[aria-label],
-.photo-tools button[aria-label] {
+.album-tools button[aria-label] {
   color: #974834;
   border: 1px solid var(--line);
   width: 46px;
   flex: none;
 }
-.photo-tools {
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 18px 0;
+.photo-details {
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--paper);
 }
-.photo-tools :is(.primary, .outline) {
-  flex: 1;
-  gap: 6px;
-  padding: 10px 6px;
+.detail-heading {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.detail-heading h2 {
+  font-size: 22px;
+  line-height: 1.25;
+  margin: 0;
+  min-width: 0;
+}
+.more-actions,
+.discussion button {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.more-actions {
+  border: 1px solid var(--line);
+  background: white;
+}
+.options-shade {
+  display: none;
+}
+.photo-options {
+  max-height: calc(100dvh - 138px);
+  overflow-y: auto;
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  top: calc(100% + 5px);
+  width: min(225px, 100%);
+  padding: 5px;
+  background: white;
+  box-shadow: 0 6px 28px #35210f24;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.photo-options :is(button, a) {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 43px;
+  padding: 8px 12px;
+  font-size: 14px;
+  border-radius: 7px;
+}
+.photo-options svg {
+  width: 17px;
+  height: 17px;
+}
+.photo-options a:hover {
+  background: var(--paper);
+}
+.delete-option {
+  color: #a03425;
+  border-top: 1px solid var(--line);
+}
+.byline,
+.photo-date {
+  color: #72665e;
   font-size: 14px;
 }
-.photo-tools button[aria-label] {
-  order: 3;
+.byline strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.photo-date {
+  margin-top: 4px;
+}
+.photo-date small {
+  display: block;
+  font-size: 13px;
+}
+.write-memory {
+  color: var(--clay);
+  padding-inline: 0;
+  margin-top: 8px;
+}
+.photo-editor {
+  margin: 0;
+}
+.photo-editor[open] {
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 10px;
+}
+.photo-editor form {
+  margin: 0;
+  gap: 10px;
+}
+.discussion {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.discussion h3 {
+  font:
+    600 15px/1.5 "Inter Variable",
+    sans-serif;
+  letter-spacing: normal;
+}
+.discussion > div {
+  margin: 12px 0;
+}
+.discussion p {
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.discussion form {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+  background: white;
+  border: 1px solid #d5cbbd;
+  border-radius: 12px;
+  padding: 4px;
+}
+.discussion form:focus-within {
+  outline: 2px solid var(--clay);
+}
+.discussion form textarea {
+  margin: 0;
+  border: none;
+  resize: vertical;
+  field-sizing: content;
+  min-height: 42px;
+  max-height: 150px;
+  padding: 9px 8px;
+  outline: none;
+}
+.discussion button {
+  color: white;
+  background: var(--clay);
+  border-radius: 9px;
 }
 .load-more {
   display: flex;
@@ -895,12 +1066,6 @@ dialog:not(.wide, .showcase)
   .album-tools button:nth-child(3):last-child {
     grid-column: 1/-1;
   }
-  .album-tabs {
-    gap: 4px;
-  }
-  .album-tabs button {
-    padding: 8px 13px;
-  }
   .storage-card {
     padding: 14px;
   }
@@ -934,9 +1099,7 @@ dialog:not(.wide, .showcase)
   .family-tools button:first-child span {
     text-wrap: balance;
   }
-  .photo-tools button[aria-label] {
-    width: 40px;
-  }
+
   aside {
     padding-inline: 14px;
   }
@@ -988,6 +1151,27 @@ dialog:not(.wide, .showcase)
   }
   header .wrap {
     gap: 4px;
+  }
+  .options-shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #251c1561;
+    z-index: 2;
+  }
+  .photo-options {
+    position: fixed;
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    right: 12px;
+    left: 12px;
+    width: auto;
+    padding: 8px;
+    border-radius: 16px;
+    max-height: 85dvh;
+  }
+  .photo-options :is(button, a) {
+    min-height: 46px;
   }
   .wide[open] {
     display: block;

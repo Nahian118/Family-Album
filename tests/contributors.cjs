@@ -51,7 +51,7 @@ module.exports = async (browser, origin) => {
   await page.getByLabel("Manage family").click();
   await page.getByLabel("Google email").fill("guest@example.com");
   for (const title of ["Reunion", "Birthday"])
-    await page.getByLabel(title, { exact: true }).check();
+    await page.getByRole("checkbox", { name: title, exact: true }).check();
   await page.getByLabel("Lifetime for Birthday").uncheck();
   await page.getByLabel("Last day for Birthday").fill("2099-12-31");
   assert.ok(
@@ -75,7 +75,9 @@ module.exports = async (browser, origin) => {
     },
   ];
   await page.goto(origin + "/");
+  await page.getByRole("button", { name: "Reunion", exact: true }).click();
   await page.locator(".print").first().click();
+  await page.getByLabel("Photo options").click();
   await page.getByText("Rotate right").click();
   await page.locator('.photo-frame[data-rotation="90"]').waitFor();
   assert.equal(sent.get("degrees"), "90");
@@ -85,6 +87,7 @@ module.exports = async (browser, origin) => {
     Math.abs(frame.width - picture.width) < 2 &&
       Math.abs(frame.height - picture.height) < 2,
   );
+  await page.getByLabel("Photo options").click();
   await page.getByText("Move to album").click();
   await page.getByLabel("Destination album").selectOption("b");
   let message = "";
@@ -120,17 +123,25 @@ module.exports = async (browser, origin) => {
     created_at: "2026-01-01",
   }));
   await page.goto(origin + "/");
-  await page.getByText("Reunion · Lifetime").waitFor();
+  await page.locator(".album-stack").getByText("Lifetime").waitFor();
   await page.getByText("Add Photos", { exact: true }).first().waitFor();
   assert.equal(await page.getByLabel("Manage family").count(), 0);
+  await page.getByRole("button", { name: "Reunion", exact: true }).click();
   await page.locator(".print").first().click();
+  await page.getByLabel("Photo options").click();
   await page.getByLabel("Next photo").waitFor();
-  assert.equal(await page.getByLabel("Delete photo").count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Delete photo" }).count(),
+    0,
+  );
   assert.equal(await page.locator("dialog a[download]").count(), 0);
   assert.equal(await page.getByText("Family comments").count(), 0);
+  await page.keyboard.press("Escape");
   await page.getByLabel("Next photo").click();
-  await page.getByLabel("Delete photo").waitFor();
-  assert.equal(await page.locator(".organize").count(), 0);
+  await page.getByLabel("Photo options").click();
+  await page.getByRole("button", { name: "Delete photo" }).waitFor();
+  assert.equal(await page.getByText("Move to album").count(), 0);
+  assert.equal(await page.getByText("Rotate left").count(), 0);
   await page.close();
   console.log(
     "Contributor invitations, mixed durations and photo controls passed.",

@@ -122,6 +122,8 @@ Owners and admins can edit selections, revoke access or limit an existing member
 
 ## Organizing photos
 
-An owner or admin can open a photo and choose **Rotate left**, **Rotate right** or **Move to album**. Rotation applies to the gallery, viewer and shared JPEG downloads. The original in Drive remains unchanged. Moving keeps the photo ID, comments, dates and uploader. The destination album determines visibility. Guest links that exclude new photos also exclude photos moved in later. Contributors cannot delete a photo after an admin moves it.
+All Memories shows a stack for each accessible album, using its newest photo as the cover. Select a stack to browse the album or choose **All photos** for the chronological feed. More photos load as you scroll.
+
+An owner or admin can open a photo, tap **⋯** beside the album title and choose **Rotate left**, **Rotate right** or **Move to album**. Rotation applies to the gallery, viewer and shared JPEG downloads. The original in Drive remains unchanged. Moving keeps the photo ID, comments, dates and uploader. The destination album determines visibility. Guest links that exclude new photos also exclude photos moved in later. Contributors cannot delete a photo after an admin moves it.
 
 The album changes first. The app then moves both files in the connected Drive without making duplicates. If a move is interrupted, open the photo in its destination and choose **Retry Drive sync**. Moves are unavailable during ownership transfers.
