@@ -21,6 +21,7 @@ export async function POST(req: Request) {
     .from("photos")
     .select("id")
     .eq("family_id", space)
+    .eq("is_video", false)
     .order("created_at")
     .order("id")
     .range(offset, offset + 3);

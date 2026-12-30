@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { manageShare, authorizeLink } from "../lib/share";
+import { GET as cover } from "../app/album/[code]/cover.jpg/route";
+import { generateMetadata } from "../app/album/[code]/page";
+import { unseal } from "../lib/drive";
 import { GET } from "../app/api/shared/route";
 
 test("private album QR links scope the gallery and every image, and stop working after rotation or revocation", async (t) => {
@@ -44,7 +47,10 @@ test("private album QR links scope the gallery and every image, and stop working
         }
         const id = params.get("album_id")?.slice(3);
         if (req.method === "DELETE") files.delete(id!);
-        const row = files.get(id!);
+        const prefix = params.get("token")?.slice(5, -1).replaceAll("\\_", "_");
+        const row = prefix
+          ? [...files.values()].find((f) => f.token.startsWith(prefix))
+          : files.get(id!);
         return Response.json(
           row
             ? [
@@ -115,10 +121,34 @@ test("private album QR links scope the gallery and every image, and stop working
   assert.equal((await manageShare(a, "shareStatus")).url, null);
   const { url, qr } = await manageShare(a, "enableShare");
   assert.ok(url && qr?.startsWith("data:image/png;base64,"));
-  const token = new URL(url).hash.slice(1);
+  function credential(link: string) {
+    const u = new URL(link);
+    assert.match(u.pathname, /^\/album\/[a-zA-Z0-9_-]{16}$/);
+    assert.match(u.hash, /^#[A-Za-z0-9_-]{22}$/);
+    return u.pathname.split("/")[2] + "." + u.hash.slice(1);
+  }
+  const token = credential(url);
+  const context = (token: string) => ({
+    params: Promise.resolve({ code: token.split(".")[0] }),
+  });
+  const card = (token: string) =>
+    cover(new Request("https://album.example"), context(token));
+  const old = a + "." + unseal(files.get(a).token, "link:" + a);
+  assert.equal((await open(old)).status, 200);
+  const meta = await generateMetadata(context(token));
+  assert.equal(meta.openGraph?.title, "Reunion · MemoryLane");
+  assert.ok(!JSON.stringify(meta).includes(token.split(".")[1]));
+  const preview = await card(token);
+  assert.equal(preview.status, 200);
+  assert.equal(
+    (await sharp(Buffer.from(await preview.arrayBuffer())).metadata()).width,
+    1200,
+  );
+  assert.equal(fullReads, 0);
+  assert.equal(cutoff, "lte." + files.get(a).created_at);
   assert.equal(files.size, 1);
   assert.equal((await authorizeLink("Bearer " + token))?.album_id, a);
-  assert.equal((await open(token.replace(a, b))).status, 404);
+  assert.equal((await open(b.slice(0, 16) + token.slice(16))).status, 404);
   assert.equal((await open(token.slice(0, -1))).status, 404);
   const response = await open(token);
   assert.equal(response.status, 200);
@@ -152,9 +182,9 @@ test("private album QR links scope the gallery and every image, and stop working
   rotation = 0;
   assert.equal((await open(token, image + "&download")).status, 404);
   assert.equal(cutoff, "lte." + files.get(a).created_at);
-  const next = new URL((await manageShare(a, "replaceShare")).url!).hash.slice(
-    1,
-  );
+  const next = credential((await manageShare(a, "replaceShare")).url!);
+  assert.equal((await card(token)).status, 404);
+  assert.equal((await open(old)).status, 404);
   assert.notEqual(next, token);
   assert.equal((await open(token, image)).status, 404);
   assert.equal((await open(next)).status, 200);
@@ -168,7 +198,13 @@ test("private album QR links scope the gallery and every image, and stop working
     future: true,
     downloads: true,
   });
-  const code = new URL(locked.url!).hash.slice(1);
+  const code = credential(locked.url!);
+  assert.ok(
+    !JSON.stringify(await generateMetadata(context(code))).includes("Reunion"),
+  );
+  cutoff = "untouched";
+  assert.equal((await card(code)).status, 200);
+  assert.equal(cutoff, "untouched");
   assert.equal((await open(code)).status, 401);
   assert.equal(
     (await open(code, image, { "x-album-password": "wrong-password" })).status,
@@ -182,6 +218,7 @@ test("private album QR links scope the gallery and every image, and stop working
   assert.equal((await open(code, image + "&download", proof)).status, 200);
   assert.equal(cutoff, "");
   files.get(a).expires_at = "2001-01-01";
+  assert.equal((await card(code)).status, 404);
   assert.equal((await open(code, image + "&thumb", proof)).status, 404);
   assert.equal((await manageShare(a, "shareStatus")).url, null);
 });

@@ -140,7 +140,7 @@ module.exports = async function layouts(browser, origin) {
         if (body.includes("profile")) data.profile = profile;
         return route.fulfill({
           json: body.includes("enableShare")
-            ? { url: link, qr: "/cover.webp" }
+            ? { url: link, qr: "/cover.webp", cover: "/cover.webp" }
             : { url: null, shared: false },
         });
       }
@@ -157,7 +157,7 @@ module.exports = async function layouts(browser, origin) {
     assert.equal(await page.locator(".print").count(), 0);
     assert.equal(await page.getByText("Empty album").count(), 4);
     await check("shelf");
-    await click("All photos");
+    await click("All photos and videos");
     await page.locator(".print").first().waitFor();
     await page.waitForFunction(
       () =>
@@ -176,7 +176,7 @@ module.exports = async function layouts(browser, origin) {
       ["Storage & recovery", "storage"],
       ["New sub-album", "new"],
       ["Share album", "sharing"],
-      ["Add Photos", "upload"],
+      ["Add Photos & Videos", "upload"],
     ]) {
       await click(name);
       await page.locator("dialog").waitFor();

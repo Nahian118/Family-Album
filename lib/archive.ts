@@ -1,3 +1,4 @@
+import { copyVideo } from "./copyVideo";
 import { service } from "./server";
 import { Drive, connectDrive, drainDrive } from "./drive";
 import { albumChain } from "./albums";
@@ -47,7 +48,7 @@ export async function manifest(row: Drive) {
     list(
       db
         .from("drive_files")
-        .select("photo_id,original,shared_copy,mime")
+        .select("photo_id,original,shared_copy,mime,low_copy")
         .eq("drive_id", row.id)
         .order("photo_id"),
     ),
@@ -198,6 +199,26 @@ export async function migrateOne(row: Drive, source: Drive | null) {
   if (refs?.error) throw refs.error;
   if (refs?.data) {
     const old = await connectDrive(source);
+    if (refs.data.mime.startsWith("video/")) {
+      const files = await connectDrive(row);
+      const folder = await files.albumFolder(
+        row.root,
+        albumChain(albums, p.album_id),
+      );
+      const copies = await copyVideo(old, files, folder, p.id, refs.data);
+      const { error } = await db
+        .from("drive_files")
+        .insert({ ...copies, photo_id: p.id, drive_id: row.id });
+      if (error) {
+        await Promise.allSettled(
+          [copies.original, copies.shared_copy, copies.low_copy].map(
+            (file) => file && files.trash(file),
+          ),
+        );
+        throw error;
+      }
+      return queue.length - 1;
+    }
     bytes = Buffer.from(
       await (await old.read(refs.data.original)).arrayBuffer(),
     );

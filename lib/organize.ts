@@ -19,7 +19,7 @@ export async function syncPhoto(space: string, id: string) {
   const [{ data: pair, error: refError }, albums] = await Promise.all([
     db
       .from("drive_files")
-      .select("original,shared_copy")
+      .select("original,shared_copy,low_copy")
       .eq("photo_id", id)
       .eq("drive_id", row.id)
       .single(),
@@ -38,6 +38,7 @@ export async function syncPhoto(space: string, id: string) {
   const folder = await files.albumFolder(row.root, chain);
   await files.relocate(pair.original, row.root, folder);
   await files.relocate(pair.shared_copy, row.root, folder);
+  if (pair.low_copy) await files.relocate(pair.low_copy, row.root, folder);
   await db
     .from("photos")
     .update({ drive_sync_pending: false })

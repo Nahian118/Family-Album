@@ -1,8 +1,10 @@
 import { memoryDay } from "../../../lib/memory";
 import { budget } from "../../../lib/budget";
-import { authorizeLink, unlock, uuid } from "../../../lib/share";
+import { authorizeLink, unlock, uuid, previewCode } from "../../../lib/share";
 import { service } from "../../../lib/server";
 
+import { seal, unseal } from "../../../lib/drive";
+import { videoResponse } from "../../../lib/stream";
 import { preview, rotatedCopy } from "../../../lib/preview";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +18,34 @@ const missing = () => new Response(null, { status: 404, headers });
 
 export async function GET(req: Request) {
   try {
-    const link = await authorizeLink(req.headers.get("authorization"));
+    const params = new URL(req.url).searchParams;
+    const photo = params.get("photo");
+    let authorization = req.headers.get("authorization"),
+      session = req.headers.get("x-album-session");
+    const guest = params.get("guest");
+    if (
+      !authorization &&
+      photo &&
+      uuid.test(photo) &&
+      guest &&
+      (uuid.test(guest) || previewCode.test(guest))
+    ) {
+      const cookie = req.headers
+        .get("cookie")
+        ?.split(/; */)
+        .find((c) => c.startsWith("clip-" + guest + "="))
+        ?.split("=")[1];
+      if (!cookie) return missing();
+      const grant = JSON.parse(unseal(cookie, "clip:" + guest));
+      if (
+        grant.until < Date.now() ||
+        !grant.authorization?.startsWith("Bearer " + guest + ".")
+      )
+        return missing();
+      authorization = grant.authorization;
+      session = grant.session;
+    }
+    const link = await authorizeLink(authorization);
     if (!link) return missing();
     const album = link.album_id;
     const password = req.headers.get("x-album-password");
@@ -28,21 +57,23 @@ export async function GET(req: Request) {
     const proof = await unlock(
       link,
       password ? decodeURIComponent(password) : "",
-      req.headers.get("x-album-session"),
+      session,
     );
     if (!proof) return new Response(null, { status: 401, headers });
     const db = service();
     const entry = link.albums;
-    const params = new URL(req.url).searchParams;
-    const photo = params.get("photo");
+
     if (photo === null) {
       const offset = Number(params.get("offset") || 0);
       if (!Number.isSafeInteger(offset) || offset < 0) return missing();
       let query = db
         .from("photos")
-        .select("id,rotation,caption,memory_date,taken_at,created_at", {
-          count: "exact",
-        })
+        .select(
+          "id,adaptive,is_video,rotation,caption,memory_date,taken_at,created_at",
+          {
+            count: "exact",
+          },
+        )
         .eq("family_id", entry.family_id)
         .eq("album_id", album);
       if (!link.future) query = query.lte("album_added_at", link.created_at);
@@ -63,6 +94,8 @@ export async function GET(req: Request) {
           session: typeof proof === "string" ? proof : undefined,
           photos: photos.map((p) => ({
             id: p.id,
+            adaptive: p.adaptive,
+            is_video: p.is_video,
             rotation: p.rotation,
             caption: p.caption,
             date: memoryDay(p),
@@ -80,7 +113,7 @@ export async function GET(req: Request) {
       return missing();
     let check = db
       .from("photos")
-      .select("id,rotation")
+      .select("id,is_video,rotation")
       .eq("album_id", album)
       .eq("family_id", entry.family_id)
       .eq("id", photo);
@@ -97,6 +130,32 @@ export async function GET(req: Request) {
           })
         : missing();
     }
+    if (
+      allowed.is_video &&
+      params.has("play") &&
+      req.headers.get("authorization")
+    ) {
+      const selector = authorization!.slice(7).split(".")[0];
+      const cookie = seal(
+        JSON.stringify({ authorization, session, until: Date.now() + 3600000 }),
+        "clip:" + selector,
+      );
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...headers,
+          "Set-Cookie":
+            "clip-" +
+            selector +
+            "=" +
+            cookie +
+            "; Path=/api/shared; HttpOnly; SameSite=Strict; Max-Age=3600" +
+            (new URL(req.url).protocol === "https:" ? "; Secure" : ""),
+        },
+      });
+    }
+    if (allowed.is_video)
+      return await videoResponse(entry.family_id, photo, req, headers);
     const image = await preview(entry.family_id, photo);
     return new Response(
       allowed.rotation ? await rotatedCopy(image, allowed.rotation) : image,

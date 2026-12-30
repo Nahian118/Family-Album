@@ -16,18 +16,46 @@ type LinkRow = {
 function table() {
   return service().from("album_links");
 }
+// The first 12 bytes of seal() are a fresh, random IV. Use only that
+// public prefix to find a preview. Album access still needs a private key.
+export const previewCode = /^[A-Za-z0-9_-]{16}$/;
 export async function activeLink(album: string) {
   if (!uuid.test(album)) return null;
-  const { data, error } = await table()
-    .select("*,albums!inner(title,family_id)")
-    .eq("album_id", album)
-    .maybeSingle();
+  return lookup(album, false);
+}
+export async function previewLink(code: string) {
+  if (!previewCode.test(code)) return null;
+  return lookup(code, true);
+}
+async function lookup(value: string, preview: boolean) {
+  const query = table().select("*,albums!inner(title,family_id)");
+  const { data, error } = await (
+    preview
+      ? query.like("token", value.replaceAll("_", "\\_") + "%")
+      : query.eq("album_id", value)
+  ).maybeSingle();
+  if (preview && data && !data.token.startsWith(value)) return null;
   if (error) throw error;
   if (!data || (data.expires_at && !(Date.parse(data.expires_at) > Date.now())))
     return null;
   return data as LinkRow & { albums: { title: string; family_id: string } };
 }
+function shortKey(row: LinkRow) {
+  const key = unseal(row.token, "link:" + row.album_id);
+  return Buffer.from(key, "hex").subarray(0, 16).toString("base64url");
+}
 export async function authorizeLink(header: string | null) {
+  const short = header?.match(
+    /^Bearer ([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22})$/,
+  );
+  if (short) {
+    const row = await previewLink(short[1]);
+    return row &&
+      timingSafeEqual(Buffer.from(shortKey(row)), Buffer.from(short[2]))
+      ? row
+      : null;
+  }
+  // Keep previously sent /shared# links valid until replaced or revoked.
   const parts = header?.match(/^Bearer ([0-9a-f-]{36})\.([0-9a-f]{64})$/);
   if (!parts) return null;
   const row = await activeLink(parts[1]);
@@ -109,8 +137,8 @@ export async function manageShare(
     row = data;
   }
   if (!row) return { url: null };
-  const url = new URL("/shared", process.env.APP_URL);
-  url.hash = album + "." + unseal(row.token, "link:" + album);
+  const url = new URL("/album/" + row.token.slice(0, 16), process.env.APP_URL);
+  url.hash = shortKey(row);
   const { default: QRCode } = await import("qrcode");
   const qr = await QRCode.toDataURL(url.href, {
     width: 320,
@@ -120,6 +148,7 @@ export async function manageShare(
   });
   return {
     url: url.href,
+    cover: url.pathname + "/cover.jpg",
     qr,
     expires: row.expires_at,
     future: row.future,

@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "video:worker": "tsx worker/video.ts",
     "build": "next build",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts"
@@ -10,17 +11,21 @@
   "dependencies": {
     "@fontsource-variable/inter": "latest",
     "@fontsource-variable/lora": "latest",
+    "@noble/hashes": "^2.5.1",
     "@supabase/ssr": "latest",
     "@supabase/supabase-js": "2",
     "exifr": "7",
+    "ffmpeg-static": "^5.3.0",
     "heic-decode": "2",
+    "hls.js": "^1.7.5",
     "jszip": "3",
     "lucide-react": "latest",
     "next": "15",
     "qrcode": "^1.5.4",
     "react": "19",
     "react-dom": "19",
-    "sharp": "0.34"
+    "sharp": "0.34",
+    "tsx": "^4.23.18"
   },
   "devDependencies": {
     "@electric-sql/pglite": "latest",
@@ -32,7 +37,6 @@
     "playwright-core": "latest",
     "prettier": "3",
     "tailwindcss": "4",
-    "tsx": "4",
     "typescript": "5"
   }
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Copy, Link2, LockKeyhole, ExternalLink } from "lucide-react";
+import { Copy, Link2, LockKeyhole, ExternalLink, Share2 } from "lucide-react";
 type Link = {
   url: string | null;
   qr?: string;
+  cover?: string;
   expires?: string;
   future?: boolean;
   downloads?: boolean;
@@ -87,6 +88,27 @@ export default function ShareAlbum({
     void change("shareStatus", controller.signal);
     return () => controller.abort();
   }, [family, album.id]);
+  const title = link?.protected ? "Shared family album" : album.title;
+  const intro = link?.protected
+    ? "I’m sharing a password-protected album on MemoryLane. I’ll send the password separately."
+    : "Here’s our family album “" +
+      album.title +
+      "” on MemoryLane. No sign-in needed.";
+  const invitation = intro + "\n" + (link?.url || "");
+  async function shareInvite() {
+    if (!link?.url) return;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, text: intro, url: link.url });
+        return;
+      }
+      await navigator.clipboard.writeText(invitation);
+      notice("Invitation and link copied.");
+    } catch (e) {
+      if ((e as Error).name !== "AbortError")
+        notice("Use Copy link to share manually.");
+    }
+  }
   const settings = (
     <div className="share-settings">
       <label>
@@ -118,6 +140,11 @@ export default function ShareAlbum({
           onChange={(e) => setPassword(e.target.value)}
         />
       </label>
+      <p className="text-sm">
+        {password
+          ? "The link preview hides the title and photos."
+          : "Messaging apps can display and keep the album title and up to three thumbnails. Set a password to hide them."}
+      </p>
       <label>
         <input
           type="checkbox"
@@ -139,7 +166,7 @@ export default function ShareAlbum({
   return (
     <section className="share-panel">
       <h2>Share album</h2>
-      <strong>{album.title}</strong>
+      {!link?.url && <strong>{album.title}</strong>}
       {invite && (
         <>
           <button className="outline" onClick={invite}>
@@ -148,32 +175,57 @@ export default function ShareAlbum({
           <h3>View-only guest link</h3>
         </>
       )}
-      <p>
-        Anyone with the link can view and save photos, captions and dates,
-        unless you set a password. Viewers can still save previews without a
-        download button. Comments, profiles and original files stay private.
-      </p>
+      {!link?.url && (
+        <p>
+          Guests can save photos and videos, even with downloads hidden.
+          Comments, profiles and originals stay private.
+        </p>
+      )}
       {busy ? (
         <p role="status">Checking access…</p>
       ) : link?.url ? (
         <>
           <div className="flex items-center gap-2 text-[#8a432c]">
             <Link2 size={19} />
-            Anyone with the link
+            {link.protected
+              ? "Password-protected link"
+              : "Anyone with the link"}
           </div>
           <p>
             {link.expires
               ? "Expires " + new Date(link.expires).toLocaleString()
               : "No expiry"}{" "}
             · {link.protected ? "Password required" : "No password"} ·{" "}
-            {link.future ? "Includes future uploads" : "Existing photos only"} ·
+            {link.future ? "Includes future uploads" : "Existing items only"} ·
             Downloads {link.downloads ? "on" : "off"}
           </p>
-          <img
-            className="mx-auto w-44"
-            alt="Scan to open the shared album"
-            src={link.qr}
-          />
+          <div className="share-card">
+            {link.cover && (
+              <img
+                src={link.cover}
+                alt={
+                  link.protected ? "MemoryLane" : "Preview of " + album.title
+                }
+                onError={(e) => {
+                  e.currentTarget.hidden = true;
+                }}
+              />
+            )}
+            <div>
+              <small>MemoryLane · {new URL(link.url).hostname}</small>
+              <h3>{title}</h3>
+              <p>
+                {link.protected
+                  ? "Password required"
+                  : "Family album · No sign-in needed"}
+              </p>
+            </div>
+          </div>
+          <p className="text-sm">{intro}</p>
+          <button className="primary" onClick={shareInvite}>
+            <Share2 size={17} />
+            Share invitation
+          </button>
           <input
             aria-label="Album link"
             readOnly
@@ -182,7 +234,7 @@ export default function ShareAlbum({
           />
           <div className="share-actions">
             <button
-              className="primary"
+              className="outline"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(link.url!);
@@ -206,6 +258,14 @@ export default function ShareAlbum({
             </a>
           </div>
           <details>
+            <summary>Show QR code</summary>
+            <img
+              className="mx-auto w-44"
+              alt="Scan to open the shared album"
+              src={link.qr}
+            />
+          </details>
+          <details>
             <summary>Replace link and choose new settings</summary>
             {settings}
             <button
@@ -222,7 +282,7 @@ export default function ShareAlbum({
               className="text-red-800"
               onClick={() =>
                 confirm(
-                  "Stop sharing? Previously saved photos cannot be recalled.",
+                  "Stop sharing? Previously saved items cannot be recalled.",
                 ) && change("revokeShare")
               }
             >

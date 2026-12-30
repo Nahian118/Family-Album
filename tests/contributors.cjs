@@ -124,7 +124,10 @@ module.exports = async (browser, origin) => {
   }));
   await page.goto(origin + "/");
   await page.locator(".album-stack").getByText("Lifetime").waitFor();
-  await page.getByText("Add Photos", { exact: true }).first().waitFor();
+  await page
+    .getByText("Add Photos & Videos", { exact: true })
+    .first()
+    .waitFor();
   assert.equal(await page.getByLabel("Manage family").count(), 0);
   await page.getByRole("button", { name: "Reunion", exact: true }).click();
   await page.locator(".print").first().click();

@@ -111,6 +111,10 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
     await db.exec(
       readFileSync("supabase/migrations/007_nested_albums.sql", "utf8"),
     );
+    await db.exec(readFileSync("supabase/migrations/008_video.sql", "utf8"));
+    await db.exec(
+      readFileSync("supabase/migrations/009_streaming.sql", "utf8"),
+    );
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
     assert.equal(
@@ -426,9 +430,17 @@ async function checkNestedAlbums(
     1,
   );
   await db.exec(
-    `reset role; set role service_role; select publish_memory('${first}','${uid(8)}','${uid(7)}','${grand1}','${uid(1)}','Nested photo',null,'orig','copy','image/jpeg'); reset role`,
+    `reset role; set role service_role; insert into video_jobs(id,family_id,album_id,drive_id,person,caption,mime,bytes,fingerprint,folder,original,state)
+values('${uid(7)}','${first}','${grand1}','${uid(8)}','${uid(1)}','Nested video','video/quicktime',5368709120,'hash','album','orig','queued');
+select * from claim_video();
+select finish_video(id,lease,'copy','small','{}',null) from video_jobs; reset role`,
   );
   await db.exec("reset role");
+  assert.equal(
+    await count(`photos where id='${uid(7)}' and is_video and adaptive`),
+    1,
+  );
+  assert.equal(await count("drive_trash where file_id='orig'"), 0);
   const cleanupBefore = await count("photo_cleanup");
   await as(1);
   await db.exec(`delete from albums where id='${mother1}'`);
@@ -439,4 +451,5 @@ async function checkNestedAlbums(
   assert.equal(await count(`photos where id='${uid(7)}'`), 0);
   await db.exec("reset role");
   assert.equal(await count("photo_cleanup"), cleanupBefore + 1);
+  assert.equal(await count("drive_trash where file_id='small'"), 1);
 }

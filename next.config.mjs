@@ -1,4 +1,5 @@
 export default {
+  outputFileTracingIncludes: { "/album/**": ["./public/cover.webp"] },
   serverExternalPackages: ["heic-decode", "libheif-js"],
   devIndicators: false,
   async headers() {
@@ -21,7 +22,7 @@ export default {
           {
             key: "Content-Security-Policy-Report-Only",
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://accounts.google.com; frame-src https://*.google.com; report-uri /api/csp",
+              "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://*.supabase.co https://*.googleapis.com https://accounts.google.com; frame-src https://*.google.com; report-uri /api/csp",
           },
         ],
       },

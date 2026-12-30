@@ -21,14 +21,18 @@ export function MemoryFields({
   return (
     <fieldset className="memory-fields" disabled={busy}>
       <div className="flex items-center gap-3">
-        {preview && (
-          <img
-            src={preview}
-            loading="lazy"
-            className="size-20 rounded object-cover"
-            alt=""
-            onError={() => setPreview("")}
-          />
+        {file.type.startsWith("video/") ? (
+          <span className="text-sm">▶ Video</span>
+        ) : (
+          preview && (
+            <img
+              src={preview}
+              loading="lazy"
+              className="size-20 rounded object-cover"
+              alt=""
+              onError={() => setPreview("")}
+            />
+          )
         )}
         <strong title={file.name} className="mr-auto text-sm">
           {file.name}

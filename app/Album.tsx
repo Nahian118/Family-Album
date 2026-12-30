@@ -30,9 +30,10 @@ import {
   Family,
   Photo,
   Note,
-  formats,
+  mediaTypes,
+  videoTypes,
   inlineLimit,
-  maxSize,
+  sizeLimit,
 } from "../lib/types";
 import {
   albumAncestors,
@@ -42,6 +43,9 @@ import {
   albumStats,
   treeOrderAlbums,
 } from "../lib/albums";
+import { uploadVideo } from "./videoUpload";
+import VideoPlayer from "./VideoPlayer";
+import VideoJobs from "./VideoJobs";
 import { zipParts, pictures } from "../lib/export";
 import { MemoryFields, type Draft } from "./MemoryFields";
 import { dayLabel, memoryDay } from "../lib/memory";
@@ -122,6 +126,7 @@ const PhotoCard = memo(function PhotoCard({
     <button className="print" onClick={() => open(photo.id)}>
       <div className="photo-frame" data-rotation={photo.rotation}>
         <CachedPhoto photo={photo} cache={cache} thumb eager={eager} />
+        {photo.is_video && <span className="clip-label">▶ Video</span>}
       </div>
       <span>
         {dayLabel(memoryDay(photo), !photo.memory_date && !photo.taken_at)}
@@ -133,6 +138,18 @@ const PhotoCard = memo(function PhotoCard({
     </button>
   );
 });
+function Clip({ photo }: { photo: Photo }) {
+  return (
+    <VideoPlayer
+      photo={photo}
+      url={"/api?photo=" + photo.id + "&view"}
+      poster={
+        document.getElementById("thumb-" + photo.id)?.getAttribute("src") ||
+        undefined
+      }
+    />
+  );
+}
 function MemoryImage({
   photo,
   cache,
@@ -206,6 +223,7 @@ export default function Album() {
     [error, warn] = useState(""),
     [busy, work] = useState(""),
     [files, choose] = useState<Draft[]>([]);
+  const [media, filterMedia] = useState("");
   const shelf = album === "";
   const current = data?.albums?.find((a) => a.id === album);
   const photos = (data?.photos || []).filter(
@@ -257,7 +275,7 @@ export default function Album() {
   const [navigating, loadingAlbum] = useState(false);
   const navigation = useRef<AbortController | null>(null);
   const loadedAlbum = useRef("");
-  async function browse(id: string, restoring = false) {
+  async function browse(id: string, restoring = false, filter = "") {
     if (busy) return;
     navigation.current?.abort();
     const previous = navigating ? loadedAlbum.current : album;
@@ -285,12 +303,18 @@ export default function Album() {
     nextPart(null);
     try {
       const result = await api(
-        "?family=" + family + "&album=" + (id === "all" ? "" : id) + "&page",
+        "?family=" +
+          family +
+          "&album=" +
+          (id === "all" ? "" : id) +
+          "&page&media=" +
+          filter,
         undefined,
         controller.signal,
       );
       if (controller.signal.aborted) return;
       recordAlbum();
+      filterMedia(filter);
       if (id !== "all") updateLink(id, result.shared);
       window.scrollTo(0, 0);
       set((prev) =>
@@ -313,7 +337,9 @@ export default function Album() {
         family +
         "&album=" +
         (current?.id || "") +
-        "&page&offset=" +
+        "&page&media=" +
+        media +
+        "&offset=" +
         offset,
     );
   function more(advance = false) {
@@ -369,6 +395,7 @@ export default function Album() {
             ? ""
             : "&album=" + encodeURIComponent(target)),
     );
+    filterMedia("");
     set(next);
     if (next.current) {
       const valid =
@@ -407,7 +434,7 @@ export default function Album() {
         (
           {
             backup: "Metadata backup saved.",
-            migrate: "All photos copied.",
+            migrate: "All photos and videos copied.",
             transfer: "Ownership transferred.",
             disconnect: "Drive disconnected.",
             nominate: "Transfer offered.",
@@ -446,9 +473,24 @@ export default function Album() {
           offset += result.photos.length;
         }
       }
+      const videos: string[] = [];
+      let photoCount = 0;
+      async function* photosOnly() {
+        for await (const item of source()) {
+          if (item.is_video)
+            videos.push(
+              "/api?photo=" + item.id + (manifest ? "&original" : "&download"),
+            );
+          else {
+            photoCount++;
+            yield item;
+          }
+        }
+      }
+      let zipDone = false;
       const stream = zipParts(
         pictures(
-          source(),
+          photosOnly(),
           (i) =>
             work(
               "Downloading " + i + " of " + (manifest?.photos.length ?? total),
@@ -459,9 +501,30 @@ export default function Album() {
       );
       async function save() {
         nextPart(null);
+        function saveVideo() {
+          const a = document.createElement("a");
+          a.href = videos.shift()!;
+          a.download = "";
+          a.click();
+          notice(
+            videos.length
+              ? "Video download requested. " + videos.length + " more to save."
+              : "Last video requested. Check your browser downloads.",
+          );
+          if (videos.length) nextPart(() => save);
+        }
+        if (zipDone) {
+          saveVideo();
+          return;
+        }
         const part = await stream.next();
         if (part.done) return;
         const { blob, part: n, last } = part.value;
+        zipDone = last;
+        if (!manifest && !photoCount && videos.length) {
+          saveVideo();
+          return;
+        }
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download =
@@ -477,6 +540,15 @@ export default function Album() {
           nextPart(() => save);
         } else {
           await stream.next();
+          if (videos.length) {
+            notice(
+              "Photos and records prepared. Save " +
+                videos.length +
+                " video file(s) separately.",
+            );
+            nextPart(() => save);
+            return;
+          }
           notice(
             "All " + n + " ZIP " + (n === 1 ? "file" : "files") + " prepared.",
           );
@@ -564,7 +636,8 @@ export default function Album() {
   useEffect(() => {
     if (!focus) return;
     function key(e: KeyboardEvent) {
-      if ((e.target as HTMLElement).matches("input,textarea") || busy) return;
+      if ((e.target as HTMLElement).matches("input,textarea,video") || busy)
+        return;
       if (e.key === "ArrowRight") step(1);
       if (e.key === "ArrowLeft") step(-1);
     }
@@ -670,20 +743,20 @@ export default function Album() {
           return;
         }
         if (action === "upload") {
-          if (!files.length) throw Error("Choose photos first.");
+          if (!files.length) throw Error("Choose photos or videos first.");
           const albumId = String(form.get("album"));
           if (
             files.some(
               (draft) => !String(form.get("caption-" + draft.key) || "").trim(),
             )
           )
-            throw Error("Write a memory for every photo before uploading.");
+            throw Error("Write a memory for every item before uploading.");
           const audience = await post("audience", albumId);
           if (
             audience.shared &&
             audience.future !== false &&
             !confirm(
-              "Anyone with this album’s link can see these photos and captions. Upload them?",
+              "Anyone with this album’s link can see these uploads and captions. Upload them?",
             )
           )
             return;
@@ -702,6 +775,10 @@ export default function Album() {
               String(form.get("date-" + draft.key) || ""),
             );
             try {
+              if (f.type.startsWith("video/")) {
+                await uploadVideo(f, payload, family, albumId, work);
+                continue;
+              }
               if (f.size > inlineLimit) {
                 payload.set("type", f.type);
                 payload.set("size", String(f.size));
@@ -798,13 +875,23 @@ export default function Album() {
       });
   }
   function add(list: FileList | null) {
-    const selected = Array.from(list || []);
+    const selected = Array.from(list || []).map((file) => {
+      if (mediaTypes.includes(file.type)) return file;
+      const ext = file.name.split(".").pop()?.toLowerCase();
+      const type = Object.keys(videoTypes).find(
+        (key) => videoTypes[key] === ext,
+      );
+      return type
+        ? new File([file], file.name, { type, lastModified: file.lastModified })
+        : file;
+    });
     if (
       selected.some(
-        (f) => !formats.includes(f.type) || f.size > maxSize || !f.size,
+        (f) =>
+          !mediaTypes.includes(f.type) || f.size > sizeLimit(f.type) || !f.size,
       )
     ) {
-      warn("Choose JPEG, PNG, WebP or HEIC photos up to 25 MB each.");
+      warn("Choose a supported photo up to 25 MiB or video up to 5 GiB.");
       return;
     }
     warn("");
@@ -819,7 +906,7 @@ export default function Album() {
       {message && !busy && <p role="status">{message}</p>}
       {resume && !busy && (
         <button className="primary" onClick={() => run(resume)}>
-          Download next ZIP part
+          Download next file
         </button>
       )}
       {busy && <p role="status">{busy}</p>}
@@ -973,7 +1060,7 @@ export default function Album() {
   const upload = (
     <button className="primary" onClick={() => open("upload")}>
       <Plus size={19} />
-      Add Photos
+      Add Photos & Videos
     </button>
   );
   const newAlbum = (
@@ -1042,13 +1129,12 @@ export default function Album() {
               {stats.totalPhotos > 0 &&
                 " · " +
                   stats.totalPhotos +
-                  (stats.totalPhotos === 1 ? " photo" : " photos")}
+                  (stats.totalPhotos === 1 ? " item" : " items")}
             </>
           ) : stats.directPhotos === 0 ? (
             "Empty album"
           ) : (
-            stats.directPhotos +
-            (stats.directPhotos === 1 ? " photo" : " photos")
+            stats.directPhotos + (stats.directPhotos === 1 ? " item" : " items")
           )}
           {data.links?.includes(a.id) && (
             <Share2 size={13} aria-label="Shared album" />
@@ -1155,7 +1241,9 @@ export default function Album() {
         )}
         <div className="album-heading">
           <div>
-            <h1>{current?.title || (shelf ? collection : "All photos")}</h1>
+            <h1>
+              {current?.title || (shelf ? collection : "All photos and videos")}
+            </h1>
             <p>
               {shelf
                 ? shelfAlbums.length +
@@ -1166,24 +1254,24 @@ export default function Album() {
                       (subAlbumCount === 1 ? " sub-album" : " sub-albums")
                     : "")
                 : navigating
-                  ? "Loading photos…"
+                  ? "Loading memories…"
                   : childAlbums.length > 0
                     ? childAlbums.length +
                       (childAlbums.length === 1
                         ? " sub-album"
                         : " sub-albums") +
                       (total > 0
-                        ? " · " + total + (total === 1 ? " photo" : " photos")
+                        ? " · " + total + (total === 1 ? " item" : " items")
                         : "")
                     : total +
-                      (total === 1 ? " photo" : " photos") +
+                      (total === 1 ? " item" : " items") +
                       " · Latest uploads first"}
             </p>
             {contributor && !shelf && (
               <div className="mt-2">
                 <p>
-                  You can add photos and edit or delete only your own uploads
-                  made during this access.
+                  You can add photos and videos and edit or delete only your own
+                  uploads made during this access.
                 </p>
                 {grants
                   .filter((g) => !current || g.album_id === current.id)
@@ -1207,7 +1295,7 @@ export default function Album() {
               {shelf && data.albums.length > 0 && (
                 <button className="outline" onClick={() => browse("all")}>
                   <Images size={17} />
-                  All photos
+                  All photos and videos
                 </button>
               )}
               {admin && newAlbum}
@@ -1230,9 +1318,11 @@ export default function Album() {
                   onClick={() => download()}
                 >
                   <Download size={18} />
-                  {childAlbums.length
-                    ? "Download direct photos"
-                    : "Download ZIP"}
+                  {media
+                    ? "Download filtered ZIP"
+                    : childAlbums.length
+                      ? "Download direct items"
+                      : "Download ZIP"}
                 </button>
               )}
               {current && admin && (
@@ -1257,6 +1347,16 @@ export default function Album() {
           )}
         </div>
         {!panel && !photo && status}
+        {current && !navigating && !panel && !photo && (
+          <VideoJobs
+            key={current.id}
+            album={current.id}
+            family={family}
+            onReady={() => {
+              if (!busy) void browse(album, false, media);
+            }}
+          />
+        )}
         {visibleAlbums.length > 0 && (
           <section
             className="album-shelf"
@@ -1264,6 +1364,25 @@ export default function Album() {
           >
             {visibleAlbums.map(renderAlbumCard)}
           </section>
+        )}
+        {!shelf && !navigating && (total > 0 || media) && (
+          <div className="media-filter" role="group" aria-label="Filter album">
+            {["", "photo", "video"].map((kind, i) => (
+              <button
+                key={kind}
+                disabled={!!busy}
+                aria-pressed={media === kind}
+                onClick={() => {
+                  if (media !== kind) void browse(album, false, kind);
+                }}
+              >
+                {["All", "Photos", "Videos"][i]}
+              </button>
+            ))}
+          </div>
+        )}
+        {!shelf && !navigating && media && !photos.length && (
+          <p>No {media}s in this view.</p>
         )}
         {!shelf && navigating ? (
           <div className="photo-grid" aria-busy="true">
@@ -1275,7 +1394,7 @@ export default function Album() {
             ))}
           </div>
         ) : (shelf && shelfAlbums.length === 0) ||
-          (!shelf && childAlbums.length === 0 && !photos.length) ? (
+          (!shelf && !media && childAlbums.length === 0 && !photos.length) ? (
           <div className="empty">
             <BookOpen size={42} />
             <h2>Your first memory goes here</h2>
@@ -1287,7 +1406,7 @@ export default function Album() {
             <>
               {childAlbums.length > 0 && (
                 <h2 className="photos-subheading">
-                  Photos in {current?.title}
+                  Memories in {current?.title}
                 </h2>
               )}
               <div className="photo-grid">
@@ -1312,7 +1431,7 @@ export default function Album() {
             className="outline load-more"
             onClick={() => more()}
           >
-            Load more photos ({photos.length} of {total})
+            Load more ({photos.length} of {total})
           </button>
         )}
       </main>
@@ -1477,7 +1596,7 @@ export default function Album() {
           )}
           {panel === "upload" && (
             <>
-              <h2>Add photos</h2>
+              <h2>Add photos and videos</h2>
               {!data.drive?.connected ? (
                 <p>The family owner needs to connect Google Drive first.</p>
               ) : !data.albums.length ? (
@@ -1505,13 +1624,19 @@ export default function Album() {
                     }}
                   >
                     <ImagePlus />
-                    Choose photos or drop them here
-                    <small>JPEG, PNG, WebP, HEIC · 25 MB each</small>
+                    Choose photos or videos, or drop them here
+                    <small>JPEG, PNG, WebP, HEIC · 25 MiB each</small>
+                    <small>
+                      MP4, MOV, WebM, MKV, AVI, M4V, 3GP · 5 GiB each
+                    </small>
                     <input
                       className="sr-only"
                       type="file"
                       multiple
-                      accept={formats.join(",")}
+                      accept={[
+                        ...mediaTypes,
+                        ...Object.values(videoTypes).map((ext) => "." + ext),
+                      ].join(",")}
                       onChange={(e) => {
                         add(e.target.files);
                         e.target.value = "";
@@ -1520,8 +1645,10 @@ export default function Album() {
                   </label>
                   {files.length > 0 && (
                     <p>
-                      Write a caption for each photo. Leave the date blank to
-                      use the camera date, or the upload date if it’s missing.
+                      To resume a video, select the same file and album. Videos
+                      appear after processing. Write a caption for each item.
+                      Leave the date blank to use the camera date, or the upload
+                      date if it’s missing.
                     </p>
                   )}
                   {files.map((draft) => (
@@ -1542,7 +1669,13 @@ export default function Album() {
                     disabled={!files.length || !!busy}
                   >
                     Upload {files.length || ""}{" "}
-                    {files.length === 1 ? "photo" : "photos"}
+                    {files.some((d) => d.file.type.startsWith("video/"))
+                      ? files.length === 1
+                        ? "video"
+                        : "items"
+                      : files.length === 1
+                        ? "photo"
+                        : "photos"}
                   </button>
                 </form>
               )}
@@ -1553,19 +1686,27 @@ export default function Album() {
       )}
       {photo && (
         <Modal wide close={() => open()}>
-          <div className="viewer" {...swipe}>
+          <div className="viewer" {...(photo.is_video ? {} : swipe)}>
             <button className="exit" onClick={() => open()}>
               <ArrowLeft />
               Back
             </button>
-            <div className="photo-orientation" data-rotation={photo.rotation}>
-              <MemoryImage
-                key={photo.id}
-                photo={photo}
-                cache={cache}
-                next={photos[index + 1]?.id}
-              />
-            </div>
+            {photo.is_video ? (
+              <Clip key={photo.id} photo={photo} />
+            ) : (
+              <div className="photo-orientation" data-rotation={photo.rotation}>
+                <MemoryImage
+                  key={photo.id}
+                  photo={photo}
+                  cache={cache}
+                  next={
+                    photos[index + 1]?.is_video
+                      ? undefined
+                      : photos[index + 1]?.id
+                  }
+                />
+              </div>
+            )}
             {photos.length > 1 && (
               <>
                 <button
@@ -1602,7 +1743,7 @@ export default function Album() {
               remove(
                 "deletePhoto",
                 photo.id,
-                "Remove this photo and delete its comments? Drive files will move to Trash.",
+                "Remove this item and delete its comments? Drive files will move to Trash.",
               )
             }
           >

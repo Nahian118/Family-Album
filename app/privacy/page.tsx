@@ -4,7 +4,7 @@ export default function Privacy() {
   return (
     <Info>
       <h1>Privacy policy</h1>
-      <p>MemoryLane · 24 December 2026</p>
+      <p>MemoryLane · 30 December 2026</p>
       <h2>Signing in and joining a family</h2>
       <p>
         Supabase uses your Google account identity and verified email to check
@@ -18,34 +18,38 @@ export default function Privacy() {
       </p>
       <p>
         Album contributors see selected albums, including previews, captions,
-        dates and uploader profiles. They can add photos and edit or delete
-        their own uploads made during their current access. We store the album
-        selection and any end date. Lifetime access continues until revoked.
-        Removing access leaves shared photos in the album.
+        dates and uploader profiles. They can add photos and videos and edit or
+        delete their own uploads made during their current access. We store the
+        album selection and any end date. Lifetime access continues until
+        revoked. Removing access leaves shared items in the album.
       </p>
-      <h2>Photos and Google Drive</h2>
+      <h2>Photos, videos and Google Drive</h2>
       <p>
         The owner authorizes access to files the app creates or that they select
         through Google. We use the connected account email, storage usage,
         folder and file identifiers and an encrypted refresh token to organize
-        files, display photos and run backups. The app saves original images,
-        including any GPS data, and processed copies on the owner’s Drive.
-        Family members see copies with embedded metadata removed. A nominated
-        admin who accepts a transfer can copy originals to their Drive. The
-        former owner keeps their files.
+        files, display photos and videos and run backups. The app saves original
+        photos and videos, including any GPS data, and processed copies on the
+        owner’s Drive. Family members see copies with embedded metadata removed.
+        A nominated admin who accepts a transfer can copy originals to their
+        Drive. The former owner keeps their files.
       </p>
       <h2>Processing and storage</h2>
       <p>
-        Vercel runs the app. Supabase stores records, private thumbnails,
-        screen-sized previews and any older photos saved there. Previews can
-        still be viewed after Drive is disconnected, including through active
-        guest links. Stop sharing to revoke those links. Larger uploads pass
-        through private temporary storage. The app removes the temporary file
-        after retrieval. A daily task checks for abandoned uploads older than
-        two hours. These can remain for about 26 hours or longer if a job is
-        delayed or fails. Technical logs and short-lived request counters help
-        us diagnose failures and limit abuse. We do not sell Google data or use
-        it for advertising. Our use of Google API data follows the{" "}
+        Vercel runs the app. A separate worker temporarily stores videos on disk
+        while preparing playback versions. Large video uploads go to Google
+        Drive in chunks. Guest video playback uses a one-hour cookie to check
+        access. Supabase stores records, private thumbnails, screen-sized
+        previews and any older photos saved there. Video playback requires
+        Drive. Photo previews can still be viewed after Drive is disconnected,
+        including through active guest links. Stop sharing to revoke those
+        links. Larger photo uploads pass through private temporary storage. The
+        app removes the temporary file after retrieval. A daily task checks for
+        abandoned uploads older than two hours. These can remain for about 26
+        hours or longer if a job is delayed or fails. Technical logs and
+        short-lived request counters help us diagnose failures and limit abuse.
+        We do not sell Google data or use it for advertising. Our use of Google
+        API data follows the{" "}
         <a href="https://developers.google.com/terms/api-services-user-data-policy">
           Google API Services User Data Policy
         </a>
@@ -55,9 +59,10 @@ export default function Privacy() {
       <p>
         Anyone with an active guest link and any required password can see the
         album title, previews, captions and dates. Admins can include future
-        uploads. Links can be forwarded and images saved, even with downloads
-        switched off. Revocation or expiry stops new requests. It cannot recall
-        saved copies.
+        uploads. For links without passwords, messaging services can display and
+        cache the album title and up to three thumbnails. Links can be forwarded
+        and photos and videos saved, even with downloads switched off.
+        Revocation or expiry stops new requests. It cannot recall saved copies.
       </p>
       <h2>Retention and deletion</h2>
       <p>

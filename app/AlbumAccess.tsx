@@ -186,8 +186,8 @@ export function AlbumAccess({
             <p>Select each sub-album you want to share separately.</p>
           )}
           <p>
-            Contributors can view previews and upload photos. They can edit or
-            delete only their own new uploads.
+            Contributors can view previews and upload photos and videos. They
+            can edit or delete only their own new uploads.
           </p>
           <p>
             Lifetime lasts until an admin removes access. Uncheck Lifetime to

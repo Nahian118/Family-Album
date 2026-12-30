@@ -94,7 +94,7 @@ export default function PhotoDetails({
         <div ref={actions}>
           <button
             className="more-actions"
-            aria-label="Photo options"
+            aria-label={photo.is_video ? "Video options" : "Photo options"}
             aria-expanded={menu}
             onClick={() => toggle(!menu)}
           >
@@ -128,14 +128,21 @@ export default function PhotoDetails({
                       Move to album
                     </button>
                   )}
-                  <button disabled={busy} onClick={() => rotate(photo, -90)}>
-                    <RotateCcw />
-                    Rotate left
-                  </button>
-                  <button disabled={busy} onClick={() => rotate(photo, 90)}>
-                    <RotateCw />
-                    Rotate right
-                  </button>
+                  {!photo.is_video && (
+                    <>
+                      <button
+                        disabled={busy}
+                        onClick={() => rotate(photo, -90)}
+                      >
+                        <RotateCcw />
+                        Rotate left
+                      </button>
+                      <button disabled={busy} onClick={() => rotate(photo, 90)}>
+                        <RotateCw />
+                        Rotate right
+                      </button>
+                    </>
+                  )}
                 </>
               )}
               {!contributor && (
@@ -144,14 +151,20 @@ export default function PhotoDetails({
                   Download
                 </a>
               )}
+              {photo.is_video && data.current?.role === "owner" && (
+                <a download href={"/api?photo=" + photo.id + "&original"}>
+                  <Download />
+                  Download original
+                </a>
+              )}
               <button onClick={add}>
                 <Plus />
-                Add Photos
+                Add Photos & Videos
               </button>
               {editable && (
                 <button className="delete-option" onClick={remove}>
                   <Trash2 />
-                  Delete photo
+                  Delete {photo.is_video ? "video" : "photo"}
                 </button>
               )}
             </div>
@@ -244,7 +257,7 @@ export default function PhotoDetails({
                 </select>
               </label>
               <button className="primary" disabled={busy}>
-                Move photo
+                Move {photo.is_video ? "video" : "photo"}
               </button>
             </form>
           ))}

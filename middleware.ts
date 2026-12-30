@@ -10,10 +10,14 @@ export async function middleware(req: NextRequest) {
         { error: "Please sign in again." },
         { status: 401, headers: { "Cache-Control": "private, no-store" } },
       );
-    if (req.method === "GET" || req.headers.get("origin") === process.env.APP_URL)
+    if (
+      req.method === "GET" ||
+      req.headers.get("origin") === process.env.APP_URL
+    )
       return NextResponse.next();
   }
   if (
+    /^\/album\/[A-Za-z0-9_-]{16}(?:\/cover\.jpg)?$/.test(path) ||
     [
       "/login",
       "/about",

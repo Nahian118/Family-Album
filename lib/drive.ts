@@ -4,6 +4,7 @@ import {
   randomBytes,
   createHash,
 } from "node:crypto";
+import { extension } from "./types";
 import { service } from "./server";
 
 export type Drive = {
@@ -113,7 +114,15 @@ export class Files {
       cache: "no-store",
       headers: { ...init.headers, Authorization: "Bearer " + this.token },
     });
-    if (!r.ok) throw Error("Drive request failed (" + r.status + ")");
+    if (
+      !r.ok &&
+      !(
+        r.status === 416 &&
+        init.headers &&
+        new Headers(init.headers).has("range")
+      )
+    )
+      throw Error("Drive request failed (" + r.status + ")");
     return r;
   }
   async about() {
@@ -423,8 +432,8 @@ export class Files {
       if (!(e instanceof Error && e.message.endsWith("(404)"))) throw e;
     }
   }
-  async read(id: string) {
-    return this.request("files/" + safeId(id) + "?alt=media");
+  async read(id: string, init: RequestInit = {}) {
+    return this.request("files/" + safeId(id) + "?alt=media", init);
   }
   async pair(
     row: Drive,
@@ -433,25 +442,26 @@ export class Files {
     date: string,
     bytes: Buffer,
     type: string,
-    jpeg: Buffer,
+    copy: Buffer,
   ) {
     const folder = await this.albumFolder(
       row.root,
       Array.isArray(album) ? album : [album],
     );
+    const video = type.startsWith("video/");
     const stem = date.slice(0, 10) + " - " + id;
     const original = await this.upload(
       folder,
-      stem + " - original." + type.split("/")[1],
+      stem + " - original." + extension(type),
       type,
       bytes,
     );
     try {
       const shared_copy = await this.upload(
         folder,
-        stem + ".jpg",
-        "image/jpeg",
-        jpeg,
+        stem + (video ? ".mp4" : ".jpg"),
+        video ? "video/mp4" : "image/jpeg",
+        copy,
       );
       return { original, shared_copy, mime: type };
     } catch (e) {

@@ -46,7 +46,7 @@ export default function Storage({
         </p>
         {transfer?.ready ? (
           <button className="primary mt-4" onClick={() => act("transfer")}>
-            Copy photos and accept ownership
+            Copy files and accept ownership
           </button>
         ) : (
           <a className="primary mt-4" href={connect}>
@@ -144,7 +144,7 @@ export default function Storage({
           <p>
             The daily task saves and checks family records on this same Drive.
             It keeps the latest snapshot for each of 7 days, 4 weeks and 12
-            months. Photos need a separate copy.
+            months. Photos and videos need a separate copy.
           </p>
           <p>
             Last metadata backup ·{" "}
@@ -162,10 +162,10 @@ export default function Storage({
             Download family archive
           </button>
           <p>
-            Includes private originals and family records. Save it somewhere
-            secure outside this Drive. For large exports, keep this window open
-            and download every ZIP part. Each contains family.json. Check the
-            original files open offline.
+            Includes private originals and family records. Videos download
+            separately. Save the files somewhere secure outside this Drive. For
+            large exports, keep this window open and download every ZIP part.
+            Each contains family.json. Check the original files open offline.
           </p>
           <details>
             <summary>Existing Supabase photos</summary>

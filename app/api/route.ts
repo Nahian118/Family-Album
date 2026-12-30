@@ -17,8 +17,14 @@ import { budget } from "../../lib/budget";
 import { thumbnails } from "../../lib/thumbnails";
 import { activeLink, manageShare, uuid } from "../../lib/share";
 
-import { formats, inlineLimit, maxSize } from "../../lib/types";
-export const maxDuration = 60;
+import { videoResponse } from "../../lib/stream";
+import {
+  formats,
+  inlineLimit,
+  sizeLimit,
+  extension as suffix,
+} from "../../lib/types";
+export const maxDuration = 180;
 const json = (value: unknown, status = 200) =>
   Response.json(value, {
     status,
@@ -64,7 +70,7 @@ async function read(req: Request) {
     // identity and current membership in the photo's family in one query.
     const { data } = await db
       .from("photos")
-      .select("id,family_id,rotation")
+      .select("id,family_id,rotation,is_video")
       .eq("id", id)
       .maybeSingle();
     if (!data) return fail("Photo unavailable.", 404);
@@ -79,6 +85,8 @@ async function read(req: Request) {
           ? image(thumb, "image/webp")
           : fail("Photo unavailable.", 404);
       }
+      if (params.has("view") && data.is_video)
+        return videoResponse(data.family_id, id, req);
       if (params.has("view")) return image(await preview(data.family_id, id));
     }
     const { data: role } = await db.rpc("space_role", {
@@ -98,6 +106,8 @@ async function read(req: Request) {
             .order("id"),
         ),
       );
+    if (data.is_video && !original)
+      return videoResponse(data.family_id, id, req);
     const row = await driveRow(data.family_id);
     if (row) {
       const { data: ref, error } = await service()
@@ -112,7 +122,7 @@ async function read(req: Request) {
         const response = await files.read(
           original ? ref.original : ref.shared_copy,
         );
-        const extension = original ? ref.mime.split("/")[1] : "jpg";
+        const extension = original ? suffix(ref.mime) : "jpg";
         return image(
           !original && data.rotation
             ? await rotatedCopy(response, data.rotation)
@@ -149,10 +159,12 @@ async function read(req: Request) {
     let query = db
       .from("photos")
       .select(
-        "id,album_id,uploader_id,contribution_id,rotation,drive_sync_pending,caption,memory_date,taken_at,created_at,profiles(display_name,relationship)",
+        "id,adaptive,is_video,album_id,uploader_id,contribution_id,rotation,drive_sync_pending,caption,memory_date,taken_at,created_at,profiles(display_name,relationship)",
         { count: "exact" },
       )
       .eq("family_id", space);
+    if (params.get("media") === "video" || params.get("media") === "photo")
+      query = query.eq("is_video", params.get("media") === "video");
     if (album) query = query.eq("album_id", album);
     return query
       .order("created_at", { ascending: false })
@@ -361,7 +373,7 @@ async function write(req: Request) {
   const written = field("memory_date");
   if (["caption", "upload", "stage"].includes(action)) {
     if (!field("caption") || field("caption").length > 500)
-      return fail("Write a memory of 1 to 500 characters for each photo.");
+      return fail("Write a memory of 1 to 500 characters for each item.");
     if (written && !validDay(written))
       return fail("Choose a valid memory date.");
   }
@@ -787,7 +799,7 @@ async function write(req: Request) {
         !formats.includes(field("type")) ||
         !Number.isInteger(size) ||
         size <= inlineLimit ||
-        size > maxSize
+        size > sizeLimit(field("type"))
       )
         return fail("Invalid file type or size.");
       if (action === "stage") {

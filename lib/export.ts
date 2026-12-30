@@ -1,6 +1,6 @@
 import { memoryDay } from "./memory";
 import { albumChain } from "./albums";
-import type { Photo } from "./types";
+import { extension, type Photo } from "./types";
 type ArchiveItem = { name: string; blob: Blob };
 export async function* zipParts(
   items: AsyncIterable<ArchiveItem>,
@@ -34,7 +34,7 @@ export async function* pictures(
 ) {
   let i = 0;
   const refs = new Map<string, string>(
-    manifest?.files.map((f: any) => [f.photo_id, f.mime.split("/")[1]]),
+    manifest?.files.map((f: any) => [f.photo_id, extension(f.mime)]),
   );
   const safe = (name: string) => name.replace(/[^\p{L}\p{N} _-]/gu, "_");
   const titles = new Map<string, string>(
@@ -52,7 +52,7 @@ export async function* pictures(
     );
     if (
       !response.ok ||
-      !response.headers.get("content-type")?.startsWith("image/")
+      !/^(image|video)\//.test(response.headers.get("content-type") || "")
     )
       throw Error("Download interrupted. Check Drive and try again.");
     const name = manifest
@@ -61,7 +61,7 @@ export async function* pictures(
         p.id +
         "." +
         (refs.get(p.id) || "jpg")
-      : memoryDay(p) + "-" + p.id + ".jpg";
+      : memoryDay(p) + "-" + p.id + (p.is_video ? ".mp4" : ".jpg");
     yield { name, blob: await response.blob() };
   }
 }

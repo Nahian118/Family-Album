@@ -113,7 +113,22 @@ async function check() {
     );
     const transfers = [],
       memories = [];
-    const link = origin + "/shared#" + "a".repeat(36) + "." + "b".repeat(64);
+    const selector = "a".repeat(16),
+      key = "b".repeat(22);
+    const link = origin + "/album/" + selector + "#" + key;
+    await page.route(origin + "/album/" + selector, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: fs.readFileSync(".next/server/app/shared.html"),
+      }),
+    );
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "share", {
+        value: async (invitation) => {
+          window.invitation = invitation;
+        },
+      }),
+    );
     let shared = false;
     await page.route(origin + "/temporary", (route) => {
       transfers.push([
@@ -130,7 +145,7 @@ async function check() {
       if (request.url().startsWith(origin + "/api/shared")) {
         if (
           !shared ||
-          request.headers().authorization !== "Bearer " + link.split("#")[1]
+          request.headers().authorization !== "Bearer " + selector + "." + key
         )
           return route.fulfill({ status: 404 });
         if (
@@ -166,7 +181,9 @@ async function check() {
         if (action === "audience") return route.fulfill({ json: { shared } });
         if (["shareStatus", "enableShare", "revokeShare"].includes(action)) {
           if (action !== "shareStatus") shared = action === "enableShare";
-          return route.fulfill({ json: { url: shared ? link : null } });
+          return route.fulfill({
+            json: { url: shared ? link : null, cover: "/cover.webp" },
+          });
         }
         if (action === "caption") return route.fulfill({ json: true });
         if (action === "album" || action === "editAlbum") {
@@ -213,6 +230,65 @@ async function check() {
       if (request.url().includes("manifest"))
         return route.fulfill({
           json: { albums: data.albums, photos: data.photos, files: [] },
+        });
+      if (request.url().includes("photo=clip&view")) {
+        const query = new URL(request.url()).searchParams,
+          level = query.get("hls"),
+          base = "/api?photo=clip&view";
+        if (level) {
+          const body =
+            level === "master"
+              ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000\n" +
+                base +
+                "&hls=low\n#EXT-X-STREAM-INF:BANDWIDTH=1500000\n" +
+                base +
+                "&hls=high\n"
+              : fs
+                  .readFileSync(".runtime/" + level + ".m3u8", "utf8")
+                  .replace(
+                    /#EXT-X-MAP:URI="\w+\.mp4",BYTERANGE="(\d+)@(\d+)"/g,
+                    (_, size, start) =>
+                      '#EXT-X-MAP:URI="' +
+                      base +
+                      "&quality=" +
+                      level +
+                      "&piece=" +
+                      start +
+                      "-" +
+                      (Number(start) + Number(size) - 1) +
+                      '"',
+                  )
+                  .replace(
+                    /#EXT-X-BYTERANGE:(\d+)@(\d+)\r?\n\w+\.mp4/g,
+                    (_, size, start) =>
+                      base +
+                      "&quality=" +
+                      level +
+                      "&piece=" +
+                      start +
+                      "-" +
+                      (Number(start) + Number(size) - 1),
+                  );
+          return route.fulfill({
+            contentType: "application/vnd.apple.mpegurl",
+            body,
+          });
+        }
+        const quality = query.get("quality");
+        const clip = fs.readFileSync(".runtime/" + quality + ".mp4");
+        const range = query.get("piece")?.match(/(\d+)-(\d+)/);
+        if (!range)
+          return route.fulfill({ contentType: "video/mp4", body: clip });
+        levels.add(quality);
+        return route.fulfill({
+          status: 200,
+          contentType: "video/mp4",
+          body: clip.subarray(+range[1], +range[2] + 1),
+        });
+      }
+      if (request.url().includes("media=video"))
+        return route.fulfill({
+          json: { photos: data.photos.filter((p) => p.is_video), total: 1 },
         });
       if (request.url().includes("photo=")) {
         if (request.url().includes("&view")) viewerRequests.push(request.url());
@@ -262,6 +338,11 @@ async function check() {
     await page.getByText("Share album").click();
     await page.getByText("Enable anyone with the link").click();
     assert.equal(await page.getByLabel("Album link").inputValue(), link);
+    await page.getByRole("button", { name: "Share invitation" }).click();
+    const invitation = await page.evaluate(() => window.invitation);
+    assert.equal(invitation.url, link);
+    assert.match(invitation.text, /Reunion.*MemoryLane/);
+    await page.locator(".share-card img").waitFor();
     await page.goto(link);
     await page.getByText("Play slideshow").click();
     await page.waitForTimeout(6100);
@@ -377,7 +458,7 @@ async function check() {
     }));
     await page.getByText("All Memories", { exact: true }).click();
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
-    await page.getByText("Load more photos", { exact: false }).waitFor();
+    await page.getByText("Load more", { exact: false }).waitFor();
     assert.equal(await page.locator(".print").count(), 30);
     await page.locator(".load-more").scrollIntoViewIfNeeded();
     await page.locator(".print").nth(32).waitFor();
@@ -392,7 +473,7 @@ async function check() {
     await page.keyboard.press("Escape");
     await page.getByText("All Memories", { exact: true }).click();
     await page.getByRole("button", { name: "Reunion", exact: true }).click();
-    await page.getByText("Load more photos", { exact: false }).waitFor();
+    await page.getByText("Load more", { exact: false }).waitFor();
     const [fullAlbum] = await Promise.all([
       page.waitForEvent("download", { timeout: 20000 }),
       page.getByText("Download ZIP").click(),
@@ -401,6 +482,77 @@ async function check() {
       fs.readFileSync(await fullAlbum.path()),
     );
     assert.equal(Object.keys(exported.files).length, 33);
+    fs.mkdirSync(".runtime", { recursive: true });
+    const levels = new Set();
+    for (const quality of ["low", "high"])
+      require("node:child_process").execFileSync(require("ffmpeg-static"), [
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=" +
+          (quality === "low" ? "180x320" : "360x640") +
+          ":rate=30",
+        "-t",
+        "12",
+        "-c:v",
+        "libx264",
+        "-g",
+        "120",
+        "-sc_threshold",
+        "0",
+        "-hls_segment_type",
+        "fmp4",
+        "-hls_time",
+        "4",
+        "-hls_flags",
+        "single_file+independent_segments",
+        "-hls_playlist_type",
+        "vod",
+        "-hls_segment_filename",
+        ".runtime/" + quality + ".mp4",
+        ".runtime/" + quality + ".m3u8",
+      ]);
+    data.photos = [
+      data.photos[0],
+      {
+        ...data.photos[1],
+        id: "clip",
+        adaptive: true,
+        is_video: true,
+        caption: "At the park",
+      },
+    ];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(origin + "/");
+    await page.locator(".album-stack").first().click();
+    await page.getByRole("button", { name: "Videos", exact: true }).click();
+    await page.locator(".clip-label").click();
+    assert.equal(await page.locator(".print").count(), 1);
+    const video = page.locator("video");
+    await video.evaluate((v) => v.play());
+    await page.waitForFunction(
+      () => document.querySelector("video").currentTime > 0.1,
+    );
+    await video.evaluate((v) => {
+      v.currentTime = 1.5;
+    });
+    await page.waitForFunction(
+      () => document.querySelector("video").currentTime > 1.6,
+    );
+    await page.waitForFunction(
+      () => document.querySelector("video").buffered.end(0) > 6,
+    );
+    assert.ok(
+      levels.has("low") && levels.has("high"),
+      JSON.stringify([...levels]),
+    );
+    await page.getByLabel("Video options").click();
+    assert.equal(await page.getByText("Rotate left").count(), 0);
+    await page.getByText("Move to album").waitFor();
+    console.log("Video filter, playback, seek and options passed");
     data.photos = [];
     data.albums.push({ id: "c", title: "Cousins Side" });
     await page.setViewportSize({ width: 320, height: 740 });

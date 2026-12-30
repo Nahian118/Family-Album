@@ -13,7 +13,10 @@ import { limitedConnection } from "../PhotoCache";
 import { useSwipe } from "../useSwipe";
 import Emblem from "../Emblem";
 import { dayLabel } from "../../lib/memory";
+import VideoPlayer from "../VideoPlayer";
 type Picture = {
+  adaptive?: boolean;
+  is_video?: boolean;
   rotation?: number;
   id: string;
   caption: string;
@@ -40,7 +43,7 @@ function request(
       ...(proof ? { "X-Album-Session": proof } : {}),
       ...(password ? { "X-Album-Password": encodeURIComponent(password) } : {}),
     },
-    credentials: "omit",
+    credentials: query.endsWith("&play") ? "same-origin" : "omit",
     cache: "no-store",
     redirect: "error",
     signal,
@@ -51,19 +54,24 @@ function PictureView({
   token,
   large = false,
   onReady,
+  slideshow,
+  onPlayVideo,
   download,
 }: {
   photo: Picture;
   token: string;
   large?: boolean;
+  slideshow?: boolean;
+  onPlayVideo?: () => void;
   onReady?: () => void;
   download?: boolean;
 }) {
   const [attempt, retry] = useState(0);
-  const frame = useRef<HTMLDivElement>(null);
-  const [thumbnail, showThumbnail] = useState("");
   const [src, setSrc] = useState(""),
     [failed, warn] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const [thumbnail, showThumbnail] = useState("");
+
   useEffect(() => {
     setSrc("");
     warn(false);
@@ -82,9 +90,21 @@ function PictureView({
         const res = await request(
           token,
           abort.signal,
-          "?photo=" + photo.id + (large ? "" : "&thumb"),
+          "?photo=" +
+            photo.id +
+            (large ? (photo.is_video ? "&play" : "") : "&thumb"),
         );
         if (!res.ok) throw Error();
+        if (large && photo.is_video) {
+          if (!abort.signal.aborted)
+            setSrc(
+              "/api/shared?photo=" +
+                photo.id +
+                "&view&guest=" +
+                token.split(".")[0],
+            );
+          return;
+        }
         const blob = await res.blob();
         if (!abort.signal.aborted) {
           href = URL.createObjectURL(blob);
@@ -117,27 +137,42 @@ function PictureView({
       data-rotation={large && src ? 0 : photo.rotation}
       className={large ? "guest-image" : "photo-frame"}
     >
+      {!large && photo.is_video && <span className="clip-label">▶ Video</span>}
       {failed ? (
         <span>
-          Photo unavailable{" "}
+          Preview unavailable{" "}
           {large && <button onClick={() => retry(attempt + 1)}>Retry</button>}
         </span>
       ) : src ? (
         <>
-          <img
-            id={large ? undefined : "guest-" + photo.id}
-            src={src}
-            alt={photo.caption || "Album photo"}
-            decoding="async"
-            draggable={false}
-            onLoad={onReady}
-            onError={() => warn(true)}
-          />
+          {large && photo.is_video ? (
+            <VideoPlayer
+              photo={photo}
+              url={src}
+              poster={thumbnail || undefined}
+              download={!!download}
+              slideshow={slideshow}
+              onPlay={onPlayVideo}
+              onEnded={onReady}
+            />
+          ) : (
+            <img
+              id={large ? undefined : "guest-" + photo.id}
+              src={src}
+              alt={photo.caption || "Album photo"}
+              decoding="async"
+              draggable={false}
+              onLoad={onReady}
+              onError={() => warn(true)}
+            />
+          )}
           {download && (
             <a
               className="guest-save"
-              download={"memory-" + photo.id + ".jpg"}
-              href={src}
+              download={
+                "memory-" + photo.id + (photo.is_video ? ".mp4" : ".jpg")
+              }
+              href={photo.is_video ? src + "&download" : src}
             >
               Save preview
             </a>
@@ -174,8 +209,16 @@ export default function SharedAlbum() {
     setIndex(i);
   };
   useEffect(() => {
-    const token = location.hash.slice(1);
-    if (!/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(token)) {
+    const code = location.pathname.match(
+      /^\/album\/([A-Za-z0-9_-]{16})\/?$/,
+    )?.[1];
+    const keyPart = location.hash.slice(1);
+    const token = code ? code + "." + keyPart : keyPart;
+    if (
+      code
+        ? !/^[A-Za-z0-9_-]{22}$/.test(keyPart)
+        : !/^[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(token)
+    ) {
       warn("This link is incomplete. Ask for a new one.");
       return;
     }
@@ -327,6 +370,7 @@ export default function SharedAlbum() {
   useEffect(() => {
     if (!photo) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLVideoElement) return;
       if (e.key === "ArrowLeft") step(-1);
       if (e.key === "ArrowRight") step(1);
     };
@@ -376,8 +420,8 @@ export default function SharedAlbum() {
         <h1>{album.title}</h1>
         <p>
           {count === 0
-            ? "No photos yet"
-            : (album.total ?? count) + " " + (count === 1 ? "photo" : "photos")}
+            ? "No memories yet"
+            : (album.total ?? count) + " " + (count === 1 ? "item" : "items")}
         </p>
         {count > 0 && (
           <button
@@ -388,7 +432,7 @@ export default function SharedAlbum() {
             }}
           >
             <Play size={18} />
-            {count > 1 ? "Play slideshow" : "View photo"}
+            {count > 1 ? "Play slideshow" : "View memory"}
           </button>
         )}
       </section>
@@ -408,7 +452,7 @@ export default function SharedAlbum() {
           disabled={loading}
           onClick={() => more()}
         >
-          Load more photos
+          Load more
         </button>
       )}
       {photo && (
@@ -450,13 +494,15 @@ export default function SharedAlbum() {
               </button>
             )}
           </div>
-          <div className="viewer" {...swipe}>
+          <div className="viewer" {...(photo.is_video ? {} : swipe)}>
             <PictureView
               key={photo.id + "-" + photo.rotation}
               photo={photo}
               token={token}
               large
               download={album.downloads}
+              slideshow={playing}
+              onPlayVideo={() => rendered("")}
               onReady={() => rendered(photo.id)}
             />
             {count > 1 && (
