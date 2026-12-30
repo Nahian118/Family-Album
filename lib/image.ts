@@ -54,8 +54,13 @@ export async function processPhoto(bytes: Buffer, type: string) {
     .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
     .toBuffer();
   const thumb = await source
-    .resize({ width: 720, withoutEnlargement: true })
-    .webp({ quality: 82 })
+    .resize({
+      width: 480,
+      height: 480,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 76 })
     .toBuffer();
   return { full, thumb, taken_at };
 }

@@ -14,6 +14,7 @@ export const sizeLimit = (type: string) =>
   Object.hasOwn(videoTypes, type) ? videoLimit : maxSize;
 export const extension = (type: string) =>
   videoTypes[type] || type.split("/")[1];
+export const albumMemoryLimit = 2000;
 export const thumbBatchSize = 4;
 export const maxSize = 25 * 1024 * 1024;
 // Leave room for multipart headers under Vercel's 4.5 MB request limit.
@@ -66,6 +67,7 @@ export type Family = {
   albums: {
     id: string;
     title: string;
+    memory?: string | null;
     parent_id?: string | null;
     cover: { id: string; rotation: number }[];
     stats: { count: number }[];

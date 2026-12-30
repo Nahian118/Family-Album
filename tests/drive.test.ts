@@ -171,12 +171,12 @@ test("Drive move resumes after one file moved and rejects unrelated folders", as
   t.mock.method(files, "request", async (path: string, init?: RequestInit) => {
     const url = new URL(path, "https://example.com/");
     const id = url.pathname.split("/").at(-1)!;
-    if (id === "old" || id === "foreign")
+    if (id === "old" || id === "new" || id === "foreign")
       return Response.json({
         ownedByMe: true,
         mimeType: "application/vnd.google-apps.folder",
         appProperties: { album: "a" },
-        parents: [id === "old" ? "rootId" : "outside"],
+        parents: [id === "foreign" ? "outside" : "rootId"],
       });
     if (init?.method === "PATCH") {
       if (id === "copy" && blocked) throw Error("interrupted");

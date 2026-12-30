@@ -177,8 +177,8 @@ export default function ShareAlbum({
       )}
       {!link?.url && (
         <p>
-          Guests can save photos and videos, even with downloads hidden.
-          Comments, profiles and originals stay private.
+          Guests can read the album memory and save photos and videos, even with
+          downloads hidden. Comments, profiles and originals stay private.
         </p>
       )}
       {busy ? (

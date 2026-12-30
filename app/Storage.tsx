@@ -117,7 +117,7 @@ export default function Storage({
             <button
               onClick={() =>
                 confirm(
-                  "Disconnect Drive? Full-size images and backups will pause. Existing files remain in Drive and saved previews and thumbnails remain visible, including through active guest links.",
+                  "Disconnect Drive? Drive previews, videos, downloads and backups will pause. Thumbnails and any older Supabase previews may still be visible through active guest links.",
                 ) && act("disconnect")
               }
             >
@@ -134,6 +134,32 @@ export default function Storage({
       </p>
       {drive.connected && (
         <>
+          <h3>Photo previews</h3>
+          <p>
+            New photo previews are saved in Google Drive. Small thumbnails stay
+            in Supabase for fast browsing.
+          </p>
+          <p>
+            Move older previews for this family to free Supabase storage. Keep
+            this window open. You can rerun the check if interrupted.
+          </p>
+          {transfer ? (
+            <p>Finish or cancel the transfer before moving previews.</p>
+          ) : (
+            <button
+              className="outline"
+              onClick={() => {
+                if (
+                  confirm(
+                    "Move photo previews to Google Drive for this family? Each Supabase preview is removed only after verifying the Drive copy. Originals and thumbnails stay in place.",
+                  )
+                )
+                  act("movePreviews");
+              }}
+            >
+              Move previews to Drive
+            </button>
+          )}
           <h3>Metadata backups</h3>
           {drive.failed && (
             <p role="alert">

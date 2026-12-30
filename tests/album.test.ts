@@ -18,7 +18,7 @@ test("images are validated, resized and stripped of EXIF", async () => {
   const { full, thumb, taken_at } = await processPhoto(input, "image/jpeg");
   assert.equal(taken_at, "2023-04-20T11:22:33");
   assert.equal((await sharp(full).metadata()).width, 1100);
-  assert.equal((await sharp(thumb).metadata()).width, 720);
+  assert.equal((await sharp(thumb).metadata()).width, 480);
   for (const b of [full, thumb])
     assert.equal((await sharp(b).metadata()).exif, undefined);
   await assert.rejects(processPhoto(input, "image/png"));
@@ -115,6 +115,12 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
     await db.exec(
       readFileSync("supabase/migrations/009_streaming.sql", "utf8"),
     );
+    await db.exec(
+      readFileSync("supabase/migrations/010_optional_memories.sql", "utf8"),
+    );
+    await db.exec(
+      readFileSync("supabase/migrations/011_album_memories.sql", "utf8"),
+    );
     const first = "00000000-0000-4000-8000-000000000001";
     await as(1);
     assert.equal(
@@ -122,12 +128,35 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       1,
     );
     await db.exec(`select rotate_photo('${first}','${legacy}',90)`);
-    await assert.rejects(db.exec("update photos set caption=''"));
+    await db.exec("update photos set caption=''");
+    assert.equal(
+      await count("albums where title='Legacy' and memory is null"),
+      1,
+    );
+    await db.exec(
+      "update albums set memory='First reunion' where title='Legacy'",
+    );
+    await assert.rejects(
+      db.exec("update albums set memory=null where title='Legacy'"),
+    );
+    await assert.rejects(
+      db.exec("update albums set memory=repeat('x',2001) where title='Legacy'"),
+    );
     await db.exec(`delete from albums where title='Legacy'`);
     const second = (
       await db.query<{ id: string }>("select create_space('Other') as id")
     ).rows[0].id;
-    await db.exec(`insert into albums(family_id,title) values('${first}','Private');
+    await assert.rejects(
+      db.exec(
+        `insert into albums(family_id,title) values('${first}','Missing')`,
+      ),
+    );
+    await assert.rejects(
+      db.exec(
+        `insert into albums(family_id,title,memory) values('${first}','Empty','   ')`,
+      ),
+    );
+    await db.exec(`insert into albums(family_id,title,memory) values('${first}','Private','Our first trip');
     insert into family_whitelist(family_id,email,role,expires_at) values('${second}','2@test.com','admin',now()+interval '1 day')`);
     await as(2);
     assert.equal(await count("albums"), 0);
@@ -136,7 +165,7 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
     assert.equal(await count("albums"), 1);
     await assert.rejects(
       db.exec(
-        `insert into albums(family_id,title) values('${first}','Denied')`,
+        `insert into albums(family_id,title,memory) values('${first}','Denied','A trip')`,
       ),
     );
     await assert.rejects(db.exec("select * from drives"));
@@ -147,7 +176,7 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       ('${uid(4)}','${second}','1@test.com','old','root','test','token',true),
       ('${uid(5)}','${second}','2@test.com','new','folder','test','other',false);
       set role service_role;
-      select publish_dated_memory('${second}','${uid(4)}','${uid(6)}',(select id from albums where family_id='${second}'),'${uid(1)}','photo','2024-12-23 11:12:13','a','b','image/jpeg','1985-01-14');reset role`);
+      select publish_dated_memory('${second}','${uid(4)}','${uid(6)}',(select id from albums where family_id='${second}'),'${uid(1)}','','2024-12-23 11:12:13','a','b','image/jpeg','1985-01-14');reset role`);
     await as(1);
     assert.equal(
       (
@@ -157,7 +186,8 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       ).rows[0].d,
       "1985-01-14",
     );
-    await assert.rejects(db.exec("update photos set caption='   '"));
+    assert.equal(await count("photos where caption=''"), 1);
+    await assert.rejects(db.exec("update photos set caption=repeat('x',501)"));
     await db.exec(
       "update photos set caption='Family lunch',memory_date='1984-02-29'",
     );
@@ -165,6 +195,12 @@ test("PostgreSQL enforces membership, ownership, revocation and cleanup", async 
       (await db.query<{ t: string }>("select taken_at::text as t from photos"))
         .rows[0].t,
       "2024-12-23 11:12:13",
+    );
+    assert.equal(await count("photos where caption='Family lunch'"), 1);
+    await db.exec("update photos set caption=''");
+    assert.equal(
+      await count("photos where caption='' and memory_date='1984-02-29'"),
+      1,
     );
     await db.exec("reset role");
     await assert.rejects(
@@ -376,8 +412,8 @@ async function checkNestedAlbums(
     (
       await db.query<{ id: string }>(
         parentId
-          ? `insert into albums(family_id,parent_id,title) values('${first}','${parentId}','${title}') returning id`
-          : `insert into albums(family_id,title) values('${first}','${title}') returning id`,
+          ? `insert into albums(family_id,parent_id,title,memory) values('${first}','${parentId}','${title}','A day together') returning id`
+          : `insert into albums(family_id,title,memory) values('${first}','${title}','A day together') returning id`,
       )
     ).rows[0].id;
   const mother1 = await insertAlbum("Cousins Side");
@@ -404,8 +440,13 @@ async function checkNestedAlbums(
   );
   await as(3);
   await assert.rejects(insertAlbum("Denied", mother1));
-  await db.exec(`update albums set title='Hacked' where id='${child1}'`);
-  assert.equal(await count(`albums where title='Hacked'`), 0);
+  await db.exec(
+    `update albums set title='Hacked',memory='Unauthorized' where id='${child1}'`,
+  );
+  assert.equal(
+    await count(`albums where title='Hacked' or memory='Unauthorized'`),
+    0,
+  );
   // Admin can rename and re-parent an album, and deleting mother cascades to children and photos.
   await as(1);
   let branch = mother2;
@@ -431,13 +472,15 @@ async function checkNestedAlbums(
   );
   await db.exec(
     `reset role; set role service_role; insert into video_jobs(id,family_id,album_id,drive_id,person,caption,mime,bytes,fingerprint,folder,original,state)
-values('${uid(7)}','${first}','${grand1}','${uid(8)}','${uid(1)}','Nested video','video/quicktime',5368709120,'hash','album','orig','queued');
+values('${uid(7)}','${first}','${grand1}','${uid(8)}','${uid(1)}','','video/quicktime',5368709120,'hash','album','orig','queued');
 select * from claim_video();
 select finish_video(id,lease,'copy','small','{}',null) from video_jobs; reset role`,
   );
   await db.exec("reset role");
   assert.equal(
-    await count(`photos where id='${uid(7)}' and is_video and adaptive`),
+    await count(
+      `photos where id='${uid(7)}' and is_video and adaptive and caption=''`,
+    ),
     1,
   );
   assert.equal(await count("drive_trash where file_id='orig'"), 0);

@@ -30,6 +30,7 @@ import {
   Family,
   Photo,
   Note,
+  albumMemoryLimit,
   mediaTypes,
   videoTypes,
   inlineLimit,
@@ -55,6 +56,33 @@ import { AlbumAccess, duration } from "./AlbumAccess";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
 import PhotoDetails from "./PhotoDetails";
+function AlbumMemoryField({ memory }: { memory?: string | null }) {
+  return (
+    <label>
+      Album memory
+      <textarea
+        name="memory"
+        aria-label="Album memory"
+        required
+        maxLength={albumMemoryLimit}
+        rows={4}
+        defaultValue={memory ?? ""}
+        placeholder="What do you want to remember about this occasion?"
+        onChange={(e) =>
+          e.currentTarget.setCustomValidity(
+            e.currentTarget.value.trim()
+              ? ""
+              : "Write a memory for this album.",
+          )
+        }
+      />
+      <small>
+        Required once per album. Everyone with access, including guests, can
+        read it.
+      </small>
+    </label>
+  );
+}
 function date(s: string) {
   return new Date(s).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -411,6 +439,34 @@ export default function Album() {
   const [message, notice] = useState("");
   function act(action: string, id = "") {
     run(async () => {
+      if (action === "movePreviews") {
+        let cursor = "",
+          checked = 0,
+          failed = 0,
+          freed = 0;
+        do {
+          work("Checking photo previews · " + checked + " checked");
+          const result = await post(action, cursor);
+          cursor = result.after;
+          checked += result.checked;
+          failed += result.failed;
+          freed += result.freed;
+        } while (cursor);
+        await refresh();
+        notice(
+          "Checked " +
+            checked +
+            " Drive photos. Freed " +
+            (freed / 1e6).toFixed(2) +
+            " MB in Supabase." +
+            (failed
+              ? " " +
+                failed +
+                " could not be verified or moved. Check Drive and retry."
+              : ""),
+        );
+        return;
+      }
       if (action === "transfer" || action === "migrate") {
         let left;
         do {
@@ -745,12 +801,6 @@ export default function Album() {
         if (action === "upload") {
           if (!files.length) throw Error("Choose photos or videos first.");
           const albumId = String(form.get("album"));
-          if (
-            files.some(
-              (draft) => !String(form.get("caption-" + draft.key) || "").trim(),
-            )
-          )
-            throw Error("Write a memory for every item before uploading.");
           const audience = await post("audience", albumId);
           if (
             audience.shared &&
@@ -768,7 +818,7 @@ export default function Album() {
             const payload = new FormData();
             payload.set(
               "caption",
-              String(form.get("caption-" + draft.key)).trim(),
+              String(form.get("caption-" + draft.key) ?? "").trim(),
             );
             payload.set(
               "memory_date",
@@ -1346,6 +1396,14 @@ export default function Album() {
             </div>
           )}
         </div>
+        {current?.memory ? (
+          <p className="album-memory">{current.memory}</p>
+        ) : current && admin ? (
+          <button className="write-memory" onClick={() => open("editAlbum")}>
+            <Pencil size={15} />
+            Add album memory
+          </button>
+        ) : null}
         {!panel && !photo && status}
         {current && !navigating && !panel && !photo && (
           <VideoJobs
@@ -1461,6 +1519,7 @@ export default function Album() {
                   placeholder={current ? "Eid 2026" : "Summer reunion"}
                 />
               </label>
+              <AlbumMemoryField />
               {allAlbums.length > 0 && (
                 <label>
                   Parent album
@@ -1489,6 +1548,7 @@ export default function Album() {
                   defaultValue={current.title}
                 />
               </label>
+              <AlbumMemoryField memory={current.memory} />
               <label>
                 Parent album
                 <select name="parent_id" defaultValue={current.parent_id || ""}>
@@ -1644,21 +1704,34 @@ export default function Album() {
                     />
                   </label>
                   {files.length > 0 && (
+                    <details className="upload-review">
+                      <summary>
+                        Review {files.length}{" "}
+                        {files.length === 1 ? "file" : "files"} or add memories
+                        (optional)
+                      </summary>
+                      <p>
+                        You can add memories later. Leave dates blank to use the
+                        camera date or, if missing, the upload date.
+                      </p>
+                      {files.map((draft) => (
+                        <MemoryFields
+                          key={draft.key}
+                          draft={draft}
+                          busy={!!busy}
+                          remove={() =>
+                            choose(files.filter((d) => d !== draft))
+                          }
+                        />
+                      ))}
+                    </details>
+                  )}
+                  {files.some((d) => d.file.type.startsWith("video/")) && (
                     <p>
-                      To resume a video, select the same file and album. Videos
-                      appear after processing. Write a caption for each item.
-                      Leave the date blank to use the camera date, or the upload
-                      date if it’s missing.
+                      Videos appear after processing. To resume, select the same
+                      file and album.
                     </p>
                   )}
-                  {files.map((draft) => (
-                    <MemoryFields
-                      key={draft.key}
-                      draft={draft}
-                      busy={!!busy}
-                      remove={() => choose(files.filter((d) => d !== draft))}
-                    />
-                  ))}
                   <p>
                     Original files, including possible GPS location, go to the
                     family owner’s Drive. Relatives see copies with metadata

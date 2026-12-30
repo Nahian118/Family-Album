@@ -25,6 +25,7 @@ type Picture = {
 };
 type Album = {
   title: string;
+  memory?: string | null;
   photos: Picture[];
   total?: number;
   downloads?: boolean;
@@ -418,6 +419,7 @@ export default function SharedAlbum() {
       <section className="text-center grid justify-items-center gap-3 mb-10">
         <Emblem />
         <h1>{album.title}</h1>
+        {album.memory && <p className="album-memory">{album.memory}</p>}
         <p>
           {count === 0
             ? "No memories yet"
@@ -441,7 +443,7 @@ export default function SharedAlbum() {
           <button key={p.id} className="print" onClick={() => select(i)}>
             <PictureView photo={p} token={token} />
             <span>{dayLabel(p.date, p.uploaded)}</span>
-            <p>{p.caption || "No memory written yet"}</p>
+            {p.caption && <p>{p.caption}</p>}
           </button>
         ))}
       </div>

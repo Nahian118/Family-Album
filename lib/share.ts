@@ -28,7 +28,7 @@ export async function previewLink(code: string) {
   return lookup(code, true);
 }
 async function lookup(value: string, preview: boolean) {
-  const query = table().select("*,albums!inner(title,family_id)");
+  const query = table().select("*,albums!inner(title,family_id,memory)");
   const { data, error } = await (
     preview
       ? query.like("token", value.replaceAll("_", "\\_") + "%")
@@ -38,7 +38,9 @@ async function lookup(value: string, preview: boolean) {
   if (error) throw error;
   if (!data || (data.expires_at && !(Date.parse(data.expires_at) > Date.now())))
     return null;
-  return data as LinkRow & { albums: { title: string; family_id: string } };
+  return data as LinkRow & {
+    albums: { title: string; family_id: string; memory: string | null };
+  };
 }
 function shortKey(row: LinkRow) {
   const key = unseal(row.token, "link:" + row.album_id);

@@ -1,3 +1,4 @@
+import { screenCopy } from "./preview";
 import { copyVideo } from "./copyVideo";
 import { service } from "./server";
 import { Drive, connectDrive, drainDrive } from "./drive";
@@ -244,13 +245,17 @@ export async function migrateOne(row: Drive, source: Drive | null) {
     bytes,
     type,
     full,
+    await screenCopy(full),
   );
   const { error } = await db
     .from("drive_files")
     .insert({ ...pair, photo_id: p.id, drive_id: row.id });
   if (error) {
-    await files.trash(pair.original);
-    await files.trash(pair.shared_copy);
+    await Promise.allSettled(
+      [pair.original, pair.shared_copy, pair.low_copy].map((id) =>
+        files.trash(id),
+      ),
+    );
     throw error;
   }
   return queue.length - 1;

@@ -39,17 +39,17 @@ export default function Privacy() {
         Vercel runs the app. A separate worker temporarily stores videos on disk
         while preparing playback versions. Large video uploads go to Google
         Drive in chunks. Guest video playback uses a one-hour cookie to check
-        access. Supabase stores records, private thumbnails, screen-sized
-        previews and any older photos saved there. Video playback requires
-        Drive. Photo previews can still be viewed after Drive is disconnected,
-        including through active guest links. Stop sharing to revoke those
-        links. Larger photo uploads pass through private temporary storage. The
-        app removes the temporary file after retrieval. A daily task checks for
-        abandoned uploads older than two hours. These can remain for about 26
-        hours or longer if a job is delayed or fails. Technical logs and
-        short-lived request counters help us diagnose failures and limit abuse.
-        We do not sell Google data or use it for advertising. Our use of Google
-        API data follows the{" "}
+        access. Supabase stores records, private thumbnails and older photos or
+        previews that remain there. New screen-sized previews and video playback
+        copies are stored in Drive. Thumbnails and older Supabase previews can
+        still be viewed after Drive is disconnected, including through active
+        guest links. Stop sharing to revoke those links. Larger photo uploads
+        pass through private temporary storage. The app removes the temporary
+        file after retrieval. A daily task checks for abandoned uploads older
+        than two hours. These can remain for about 26 hours or longer if a job
+        is delayed or fails. Technical logs and short-lived request counters
+        help us diagnose failures and limit abuse. We do not sell Google data or
+        use it for advertising. Our use of Google API data follows the{" "}
         <a href="https://developers.google.com/terms/api-services-user-data-policy">
           Google API Services User Data Policy
         </a>
@@ -58,11 +58,12 @@ export default function Privacy() {
       <h2>Sharing outside the family</h2>
       <p>
         Anyone with an active guest link and any required password can see the
-        album title, previews, captions and dates. Admins can include future
-        uploads. For links without passwords, messaging services can display and
-        cache the album title and up to three thumbnails. Links can be forwarded
-        and photos and videos saved, even with downloads switched off.
-        Revocation or expiry stops new requests. It cannot recall saved copies.
+        album title, album memory, previews, captions and dates. Admins can
+        include future uploads. For links without passwords, messaging services
+        can display and cache the album title and up to three thumbnails. Links
+        can be forwarded and photos and videos saved, even with downloads
+        switched off. Revocation or expiry stops new requests. It cannot recall
+        saved copies.
       </p>
       <h2>Retention and deletion</h2>
       <p>

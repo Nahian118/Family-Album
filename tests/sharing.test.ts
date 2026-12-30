@@ -18,7 +18,8 @@ test("private album QR links scope the gallery and every image, and stop working
     family = randomUUID();
   process.env.DRIVE_KEY = Buffer.alloc(32, 3).toString("base64");
   let screen: Uint8Array | undefined,
-    fullReads = 0;
+    fullReads = 0,
+    previewWrites = 0;
   const files = new Map<string, any>();
   let cutoff = "",
     rotation = 0;
@@ -57,7 +58,13 @@ test("private album QR links scope the gallery and every image, and stop working
                 {
                   ...row,
                   ...(params.get("select")?.includes("albums!")
-                    ? { albums: { title: "Reunion", family_id: family } }
+                    ? {
+                        albums: {
+                          title: "Reunion",
+                          family_id: family,
+                          memory: "An evening by the river",
+                        },
+                      }
                     : {}),
                 },
               ]
@@ -91,10 +98,7 @@ test("private album QR links scope the gallery and every image, and stop working
       }
       if (path.endsWith("/drives")) return Response.json([]);
       if (path.endsWith(photo + "/view.jpg")) {
-        if (req.method === "POST") {
-          screen = new Uint8Array(await req.arrayBuffer());
-          return Response.json({ Key: path });
-        }
+        if (req.method !== "GET") previewWrites++;
         return screen
           ? new Response(new Uint8Array(screen))
           : Response.json({ error: "missing" }, { status: 404 });
@@ -138,6 +142,7 @@ test("private album QR links scope the gallery and every image, and stop working
   const meta = await generateMetadata(context(token));
   assert.equal(meta.openGraph?.title, "Reunion · MemoryLane");
   assert.ok(!JSON.stringify(meta).includes(token.split(".")[1]));
+  assert.ok(!JSON.stringify(meta).includes("An evening by the river"));
   const preview = await card(token);
   assert.equal(preview.status, 200);
   assert.equal(
@@ -154,6 +159,7 @@ test("private album QR links scope the gallery and every image, and stop working
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     title: "Reunion",
+    memory: "An evening by the river",
     total: 1,
     downloads: false,
     photos: [
@@ -170,7 +176,9 @@ test("private album QR links scope the gallery and every image, and stop working
   const info = await sharp(Buffer.from(await full.arrayBuffer())).metadata();
   assert.equal(info.width, 1920);
   assert.equal(info.exif, undefined);
-  assert.ok(screen?.length);
+  assert.equal(previewWrites, 0);
+  // Older screen copies remain readable until their owner moves them.
+  screen = new Uint8Array(await sharp(jpg).resize(1920).jpeg().toBuffer());
   assert.equal((await open(token, image)).status, 200);
   assert.equal(fullReads, 1);
   rotation = 90;

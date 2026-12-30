@@ -46,11 +46,10 @@ export function MemoryFields({
         </button>
       </div>
       <label>
-        Write a memory
+        Write a memory <small>· optional</small>
         <textarea
           name={"caption-" + key}
           placeholder="What do you remember about this day?"
-          required
           rows={3}
           maxLength={500}
         />

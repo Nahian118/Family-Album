@@ -7,8 +7,8 @@ import {
   rotatedCopy,
   preview,
   screenCopy,
-  saveScreen,
-  viewPath,
+  attachPreview,
+  movePreviews,
 } from "../../lib/preview";
 import { validDay } from "../../lib/memory";
 import { access } from "../../lib/access";
@@ -19,6 +19,7 @@ import { activeLink, manageShare, uuid } from "../../lib/share";
 
 import { videoResponse } from "../../lib/stream";
 import {
+  albumMemoryLimit,
   formats,
   inlineLimit,
   sizeLimit,
@@ -280,7 +281,7 @@ async function read(req: Request) {
       db
         .from("albums")
         .select(
-          "id,title,parent_id,cover:photos(id,rotation),stats:photos(count)",
+          "id,title,memory,parent_id,cover:photos(id,rotation),stats:photos(count)",
         )
         .order("created_at", { referencedTable: "cover", ascending: false })
         .order("id", { referencedTable: "cover" })
@@ -372,8 +373,8 @@ async function write(req: Request) {
   }
   const written = field("memory_date");
   if (["caption", "upload", "stage"].includes(action)) {
-    if (!field("caption") || field("caption").length > 500)
-      return fail("Write a memory of 1 to 500 characters for each item.");
+    if (field("caption").length > 500)
+      return fail("Keep each memory to 500 characters or fewer.");
     if (written && !validDay(written))
       return fail("Choose a valid memory date.");
   }
@@ -529,6 +530,14 @@ async function write(req: Request) {
       );
     }
   }
+  const memory = field("memory");
+  if (action === "album" || action === "editAlbum") {
+    if (!owner && role !== "admin") return fail("Admin access required.", 403);
+    if (!memory || memory.length > albumMemoryLimit)
+      return fail("Write an album memory of 1 to 2,000 characters.");
+    if (!field("title") || field("title").length > 100)
+      return fail("Enter an album title of 1 to 100 characters.");
+  }
   if (action === "album") {
     const parent = field("parent_id");
     if (parent && !uuid.test(parent))
@@ -537,17 +546,15 @@ async function write(req: Request) {
       db.from("albums").insert({
         family_id: space,
         title: field("title"),
+        memory,
         ...(parent ? { parent_id: parent } : {}),
       }),
     );
   }
   if (action === "editAlbum") {
-    if (!owner && role !== "admin") return fail("Admin access required.", 403);
     const title = field("title"),
       parent = field("parent_id");
     if (!uuid.test(id)) return fail("Choose an album.");
-    if (!title || title.length > 100)
-      return fail("Enter an album title of 1 to 100 characters.");
     if (parent && (!uuid.test(parent) || parent === id))
       return fail("Choose a valid parent album.");
     const [{ data: pendingTransfer }, albums] = await Promise.all([
@@ -594,12 +601,18 @@ async function write(req: Request) {
       )
     )
       return fail("That entry already exists.");
-    const row = await driveRow(space);
     if (
       (currentAlbum.parent_id || null) === targetParent &&
       currentAlbum.title === title
     )
-      return json(true);
+      return done(
+        db
+          .from("albums")
+          .update({ memory })
+          .eq("family_id", space)
+          .eq("id", id),
+      );
+    const row = await driveRow(space);
     if (row && !row.secret)
       return fail("Reconnect Drive before editing albums.");
     if (row?.secret) {
@@ -614,7 +627,7 @@ async function write(req: Request) {
     return done(
       db
         .from("albums")
-        .update({ title, parent_id: targetParent })
+        .update({ title, memory, parent_id: targetParent })
         .eq("family_id", space)
         .eq("id", id),
     );
@@ -751,6 +764,13 @@ async function write(req: Request) {
       await backup(row);
       return json(true);
     }
+    if (action === "movePreviews") {
+      if (!row.secret) return fail("Reconnect Drive first.");
+      if (id && !uuid.test(id)) return fail("Invalid preview batch.");
+      if (await driveRow(space, false))
+        return fail("Finish or cancel the ownership transfer first.");
+      return json(await movePreviews(row, id));
+    }
     if (action === "migrate")
       return json({ left: await migrateOne(row, null) });
   }
@@ -844,13 +864,11 @@ async function write(req: Request) {
       bytes,
       file.type,
       photo.full,
+      await screenCopy(photo.full),
     );
-    const [b] = await Promise.all([
-      storage.upload(thumb, photo.thumb, { contentType: "image/webp" }),
-      screenCopy(photo.full)
-        .then((bytes) => saveScreen(key, bytes))
-        .catch(() => console.warn("Screen copy deferred")),
-    ]);
+    const b = await storage.upload(thumb, photo.thumb, {
+      contentType: "image/webp",
+    });
     if (!b.error && (await db.rpc("space_role", { space })).data) {
       const { error } = await adminDb.rpc(
         written ? "publish_dated_memory" : "publish_memory",
@@ -868,11 +886,21 @@ async function write(req: Request) {
           kind: file.type,
         },
       );
-      if (!error) return json(true);
+      if (!error) {
+        // The publish RPC stores the original and stripped JPEG atomically.
+        // The viewer can regenerate a missing preview from the stripped copy.
+        await attachPreview(files, row.id, key, pair.low_copy).catch(() =>
+          console.warn("Drive preview deferred"),
+        );
+        return json(true);
+      }
     }
-    await storage.remove([thumb, viewPath(key)]);
-    await files.trash(pair.original);
-    await files.trash(pair.shared_copy);
+    await storage.remove([thumb]);
+    await Promise.allSettled(
+      [pair.original, pair.shared_copy, pair.low_copy].map((id) =>
+        files.trash(id),
+      ),
+    );
     return fail("Upload failed. Check your access and try again.");
   }
   return fail("Unknown request.");

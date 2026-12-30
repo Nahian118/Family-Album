@@ -31,7 +31,7 @@ for (const format of ["png", "webp"] as const)
         small.width,
         small.height,
       ],
-      ["jpeg", 1024, 768, false, "webp", 720, 540],
+      ["jpeg", 1024, 768, false, "webp", 480, 360],
     );
     assert.equal(result.taken_at, null);
   });
@@ -45,7 +45,7 @@ test("EXIF orientation corrected without retaining an orientation tag", async ()
     small = await sharp(result.thumb).metadata();
   assert.deepEqual(
     [full.width, full.height, full.orientation, small.width, small.height],
-    [768, 1024, undefined, 720, 960],
+    [768, 1024, undefined, 360, 480],
   );
 });
 test("empty files and photos over configured limit", async () => {

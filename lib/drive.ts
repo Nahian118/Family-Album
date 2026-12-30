@@ -305,7 +305,7 @@ export class Files {
       body: "{}",
     });
   }
-  async relocate(id: string, root: string, destination: string) {
+  async mediaFolder(id: string, root: string) {
     const file = await (
       await this.request("files/" + safeId(id) + "?fields=" + fields)
     ).json();
@@ -318,11 +318,14 @@ export class Files {
     )
       throw Error("Check photo permissions in Drive");
     const [from] = file.parents;
-    if (from === destination) return;
     await this.checkAlbumPath(from, root).catch(() => {
       throw Error("Photo is outside this family archive or inaccessible");
     });
-    await this.reparent(id, from, destination);
+    return from as string;
+  }
+  async relocate(id: string, root: string, destination: string) {
+    const from = await this.mediaFolder(id, root);
+    if (from !== destination) await this.reparent(id, from, destination);
   }
   async snapshots(parent: string, drive: string) {
     const query = new URLSearchParams({
@@ -443,12 +446,12 @@ export class Files {
     bytes: Buffer,
     type: string,
     copy: Buffer,
+    preview: Buffer,
   ) {
     const folder = await this.albumFolder(
       row.root,
       Array.isArray(album) ? album : [album],
     );
-    const video = type.startsWith("video/");
     const stem = date.slice(0, 10) + " - " + id;
     const original = await this.upload(
       folder,
@@ -456,16 +459,26 @@ export class Files {
       type,
       bytes,
     );
+    let shared_copy: string | undefined;
     try {
-      const shared_copy = await this.upload(
+      shared_copy = await this.upload(
         folder,
-        stem + (video ? ".mp4" : ".jpg"),
-        video ? "video/mp4" : "image/jpeg",
+        stem + ".jpg",
+        "image/jpeg",
         copy,
       );
-      return { original, shared_copy, mime: type };
+      const low_copy = await this.upload(
+        folder,
+        stem + " - preview.jpg",
+        "image/jpeg",
+        preview,
+      );
+      return { original, shared_copy, low_copy, mime: type };
     } catch (e) {
-      await this.trash(original);
+      await Promise.allSettled([
+        this.trash(original),
+        shared_copy && this.trash(shared_copy),
+      ]);
       throw e;
     }
   }

@@ -47,7 +47,7 @@ export default function VideoJobs({
     <div aria-live="polite">
       {jobs.map((j) => (
         <p className="my-3 text-sm break-words" key={j.id}>
-          {j.caption} ·{" "}
+          {j.caption ? j.caption + " · " : ""}
           {j.state === "failed"
             ? "Could not prepare video. Select the same file to retry."
             : j.state === "queued"

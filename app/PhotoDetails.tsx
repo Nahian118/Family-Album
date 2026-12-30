@@ -201,11 +201,10 @@ export default function PhotoDetails({
         {action === "edit" && editable && (
           <form onSubmit={submit("caption", photo.id)}>
             <label>
-              Caption
+              Caption <small>· optional</small>
               <textarea
                 aria-label="Caption"
                 name="caption"
-                required
                 maxLength={500}
                 defaultValue={photo.caption}
               />

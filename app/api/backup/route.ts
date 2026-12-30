@@ -1,7 +1,7 @@
 import { maintenance } from "../../../lib/maintenance";
 import { service } from "../../../lib/server";
 import { uuid } from "../../../lib/share";
-import { preview } from "../../../lib/preview";
+import { backfillPreview } from "../../../lib/preview";
 export const maxDuration = 60;
 
 // Optional, bounded backfill for photos uploaded before screen copies existed.
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   let ready = 0;
   for (let i = 0; i < data.length; i += 2) {
     const results = await Promise.allSettled(
-      data.slice(i, i + 2).map((p) => preview(space, p.id)),
+      data.slice(i, i + 2).map((p) => backfillPreview(space, p.id)),
     );
     ready += results.filter((r) => r.status === "fulfilled").length;
   }

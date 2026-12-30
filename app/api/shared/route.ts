@@ -89,6 +89,7 @@ export async function GET(req: Request) {
       return Response.json(
         {
           title: entry.title,
+          memory: entry.memory,
           total: count ?? photos.length,
           downloads: link.downloads,
           session: typeof proof === "string" ? proof : undefined,

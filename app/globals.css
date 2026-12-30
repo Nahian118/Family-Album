@@ -392,6 +392,12 @@ a svg {
 .memory-story {
   margin: 12px 0 18px;
 }
+.upload-review {
+  margin: 0;
+}
+.upload-review .memory-fields {
+  margin-top: 12px;
+}
 .memory-fields {
   background: #faf8f5;
   border: 1px solid var(--line);
@@ -718,6 +724,17 @@ details {
   gap: 7px;
   font-size: 13px;
   margin-top: 4px;
+}
+.album-memory {
+  max-width: 72ch;
+  margin-bottom: 24px;
+  padding-left: 18px;
+  border-left: 3px solid var(--clay);
+  color: var(--ink);
+  font: 17px/1.65 "Lora Variable", Georgia, serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .album-heading {
   justify-content: space-between;

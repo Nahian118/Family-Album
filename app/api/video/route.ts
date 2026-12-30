@@ -75,7 +75,6 @@ export async function POST(req: Request) {
         bytes <= 0 ||
         bytes > videoLimit ||
         !Object.hasOwn(videoTypes, mime) ||
-        !caption ||
         caption.length > 500 ||
         (memory_date && !validDay(memory_date)) ||
         !/^[0-9a-f]{64}$/.test(fingerprint)

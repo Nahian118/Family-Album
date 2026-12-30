@@ -167,6 +167,7 @@ async function check() {
         return route.fulfill({
           json: {
             title: "Reunion",
+            memory: "Sunday in the garden",
             session: locked ? "guest-session" : undefined,
             downloads: locked,
             photos: data.photos.map((p) => ({ ...p, date: "2026-01-01" })),
@@ -178,6 +179,10 @@ async function check() {
         const action = body
           .toString("latin1")
           .match(/name="action"\r\n\r\n(\w+)/)?.[1];
+        if (action === "movePreviews")
+          return route.fulfill({
+            json: { after: "", checked: 2, freed: 750000, failed: 0 },
+          });
         if (action === "audience") return route.fulfill({ json: { shared } });
         if (["shareStatus", "enableShare", "revokeShare"].includes(action)) {
           if (action !== "shareStatus") shared = action === "enableShare";
@@ -195,6 +200,7 @@ async function check() {
           const album = {
             title: field("title"),
             parent_id: field("parent_id"),
+            memory: field("memory"),
           };
           if (action === "album")
             data.albums.push({ id: String(data.albums.length), ...album });
@@ -344,6 +350,7 @@ async function check() {
     assert.match(invitation.text, /Reunion.*MemoryLane/);
     await page.locator(".share-card img").waitFor();
     await page.goto(link);
+    await page.getByText("Sunday in the garden").waitFor();
     await page.getByText("Play slideshow").click();
     await page.waitForTimeout(6100);
     assert.ok(await page.locator("dialog").getByText("1 / 2").isVisible());
@@ -398,6 +405,14 @@ async function check() {
     await page.locator("dialog").getByText("30 January 1998").waitFor();
     await page.locator(".print").getByText("First Eid together").waitFor();
     await page.getByLabel("Photo options").click();
+    await page.getByText("Edit memory").click();
+    await page.getByLabel("Caption", { exact: true }).fill("");
+    await page.getByText("Save memory").click();
+    await page.locator("dialog .write-memory").click();
+    await page.getByLabel("Caption", { exact: true }).fill("Story added later");
+    await page.getByText("Save memory").click();
+    await page.locator(".print").getByText("Story added later").waitFor();
+    await page.getByLabel("Photo options").click();
     await page.locator("dialog").getByText("Add Photos").click();
     await page.locator("[type=file]").setInputFiles([
       {
@@ -411,11 +426,11 @@ async function check() {
         buffer: fs.readFileSync("public/cover.webp"),
       },
     ]);
-    await page.getByText("Upload 2 photos").click();
+    assert.equal(
+      await page.locator(".upload-review").evaluate((el) => el.open),
+      false,
+    );
     assert.equal(transfers.length, 0);
-    await page.getByLabel("Write a memory").nth(0).fill("At the lake");
-    await page.getByLabel("Memory date").nth(0).fill("1995-05-12");
-    await page.getByLabel("Write a memory").nth(1).fill("Dinner with cousins");
     await page.getByText("Upload 2 photos").click();
     await page.locator("dialog").waitFor({ state: "hidden" });
     assert.deepEqual(
@@ -423,13 +438,24 @@ async function check() {
       ["stage", "PUT", "upload", "upload"],
     );
     assert.deepEqual(memories, [
-      ["At the lake", "1995-05-12"],
-      ["Dinner with cousins", ""],
+      ["", ""],
+      ["", ""],
     ]);
     assert.equal(transfers[1][1], 5000000);
     assert.ok(
       transfers.every(([action, size]) => action === "PUT" || size < 4500000),
     );
+    await page
+      .getByText("Add Photos & Videos", { exact: true })
+      .first()
+      .click();
+    await page.locator("[type=file]").setInputFiles("public/cover.webp");
+    await page.locator(".upload-review summary").click();
+    await page.getByLabel("Write a memory").fill("At the lake");
+    await page.getByLabel("Memory date").fill("1995-05-12");
+    await page.getByText("Upload 1 photo").click();
+    await page.locator("dialog").waitFor({ state: "hidden" });
+    assert.deepEqual(memories.at(-1), ["At the lake", "1995-05-12"]);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.getByText("Download ZIP").click(),
@@ -438,6 +464,11 @@ async function check() {
     await page.getByRole("button", { name: "Storage & recovery" }).click();
     await page
       .getByText("Your Google account is nearly full.", { exact: false })
+      .waitFor();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Move previews to Drive").click();
+    await page
+      .getByText("Checked 2 Drive photos. Freed 0.75 MB in Supabase.")
       .waitFor();
     const [archive] = await Promise.all([
       page.waitForEvent("download"),
@@ -563,11 +594,23 @@ async function check() {
       await button("New sub-album").click();
       assert.equal(await page.getByLabel("Parent album").inputValue(), "c");
       await page.getByLabel("Album title").fill(title);
+      const story = page.getByLabel("Album memory", { exact: true });
+      assert.equal(await story.evaluate((el) => el.checkValidity()), false);
+      await story.fill("   ");
+      assert.equal(await story.evaluate((el) => el.checkValidity()), false);
+      await story.fill("Our family at " + title);
       await button("Create album").click();
       await button(title).waitFor();
     }
     await button("Picnic").click();
     await page.waitForURL(/album=3$/);
+    await page.getByText("Our family at Picnic").waitFor();
+    await button("Edit album").click();
+    const memory = page.getByLabel("Album memory", { exact: true });
+    assert.equal(await memory.inputValue(), "Our family at Picnic");
+    await memory.fill("A rainy afternoon at the lake");
+    await button("Save album").click();
+    await page.getByText("A rainy afternoon at the lake").waitFor();
     await page.goBack();
     await button("Picnic").waitFor();
     assert.equal(new URL(page.url()).searchParams.get("album"), "c");
@@ -585,6 +628,9 @@ async function check() {
     await button("Reunion").click();
     await button("Edit album").click();
     await page.getByLabel("Parent album").selectOption("c");
+    await page
+      .getByLabel("Album memory", { exact: true })
+      .fill("A family reunion");
     await button("Save album").click();
     await page.locator(".album-breadcrumbs").getByText("Cousins Side").click();
     await button("Reunion").waitFor();
