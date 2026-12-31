@@ -362,7 +362,10 @@ async function check() {
     await page.goto(link);
     await page.getByText("Sunday in the garden").waitFor();
     await page.getByText("Play slideshow").click();
-    await page.locator("dialog .photo-info").getByText("Dhaka").waitFor();
+    await page
+      .locator("dialog .memory-location.compact")
+      .getByText("Dhaka")
+      .waitFor();
     await page.waitForTimeout(6100);
     assert.ok(await page.locator("dialog").getByText("1 / 2").isVisible());
     await page.locator("dialog .guest-image img").waitFor();
@@ -406,6 +409,12 @@ async function check() {
       1,
     );
     await page.getByText("2 / 2").waitFor();
+    assert.ok(await page.locator("dialog .byline").isHidden());
+    await page.locator("dialog .photo-facts summary").click();
+    await page
+      .locator("dialog .byline")
+      .getByText(/Uploaded by/)
+      .waitFor();
     await page.locator("dialog .photo-info").getByText("Camera 1").waitFor();
     await page.getByLabel("Photo options").click();
     await page.getByText("Edit memory").click();
@@ -415,13 +424,28 @@ async function check() {
     await page.getByLabel("Memory date").fill("1998-01-30");
     await page.getByLabel("Location", { exact: true }).fill("Savar");
     await page.getByText("Save memory").click();
-    await page.locator("dialog .photo-info").getByText("Savar").waitFor();
+    await page
+      .locator("dialog .memory-location.compact")
+      .getByText("Savar")
+      .waitFor();
+    await page
+      .locator(".print .memory-location.compact")
+      .getByText("Savar")
+      .waitFor();
     await page.locator("dialog").getByText("30 January 1998").waitFor();
     await page.locator(".print").getByText("First Eid together").waitFor();
     await page.getByLabel("Photo options").click();
     await page.getByText("Edit memory").click();
     await page.getByLabel("Caption", { exact: true }).fill("");
     await page.getByText("Save memory").click();
+    const blank = page.locator(".print").filter({ hasText: "Savar" });
+    await blank.locator(".memory-location:not(.compact)").waitFor();
+    assert.equal(await blank.locator("p").count(), 0);
+    assert.match(await blank.innerText(), /30 January 1998/);
+    await page
+      .locator("dialog .memory-location:not(.compact)")
+      .getByText("Savar")
+      .waitFor();
     await page.locator("dialog .write-memory").click();
     await page.getByLabel("Caption", { exact: true }).fill("Story added later");
     await page.getByText("Save memory").click();
@@ -478,13 +502,11 @@ async function check() {
       })
       .jpeg()
       .toBuffer();
-    await page
-      .locator("[type=file]")
-      .setInputFiles({
-        name: "example.jpg",
-        mimeType: "image/jpeg",
-        buffer: fixture,
-      });
+    await page.locator("[type=file]").setInputFiles({
+      name: "example.jpg",
+      mimeType: "image/jpeg",
+      buffer: fixture,
+    });
     await page.locator(".upload-review summary").click();
     await page.getByLabel("Time taken").waitFor();
     assert.equal(await page.getByLabel("Time taken").inputValue(), "08:12:45");

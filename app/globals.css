@@ -390,7 +390,46 @@ a svg {
   font-size: 16px;
 }
 .memory-story {
-  margin: 12px 0 18px;
+  margin: 12px 0 0;
+}
+.memory-location {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.memory-location svg {
+  flex: none;
+}
+.memory-location.compact {
+  font-size: 12px;
+  color: #746457;
+}
+.memory-location a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.print .memory-location,
+.showcase .memory-location {
+  justify-content: center;
+}
+.showcase .memory-location.compact,
+.guest-facts {
+  color: #e3d7cb;
+}
+.photo-facts, .guest-facts {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.photo-facts summary, .guest-facts summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.photo-facts summary {
+  color: #72665e;
 }
 .upload-review {
   margin: 0;
@@ -917,10 +956,6 @@ details {
   align-items: center;
   min-width: 0;
 }
-.photo-info a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .photo-facts .photo-info {
   flex-direction: column;
 }
@@ -930,11 +965,6 @@ details {
 .showcase .photo-info {
   justify-content: center;
 }
-.photo-date small {
-  display: block;
-  font-size: 13px;
-}
-.edit-facts,
 .write-memory {
   color: var(--clay);
   padding-inline: 0;

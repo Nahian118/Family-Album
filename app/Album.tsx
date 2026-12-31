@@ -58,6 +58,7 @@ import { AlbumAccess, duration } from "./AlbumAccess";
 import ShareAlbum from "./ShareAlbum";
 import Emblem from "./Emblem";
 import PhotoDetails from "./PhotoDetails";
+import { CardMemory } from "./PhotoInfo";
 function AlbumMemoryField({ memory }: { memory?: string | null }) {
   return (
     <label>
@@ -143,13 +144,11 @@ const PhotoCard = memo(function PhotoCard({
   photo,
   cache,
   eager,
-  editable,
   open,
 }: {
   photo: Photo;
   cache: PhotoCache;
   eager: boolean;
-  editable: boolean;
   open: (id: string) => void;
 }) {
   return (
@@ -158,13 +157,10 @@ const PhotoCard = memo(function PhotoCard({
         <CachedPhoto photo={photo} cache={cache} thumb eager={eager} />
         {photo.is_video && <span className="clip-label">▶ Video</span>}
       </div>
-      <span>
-        {dayLabel(memoryDay(photo), !photo.memory_date && !photo.taken_at)}
-      </span>
-      <p>
-        {photo.caption ||
-          (editable ? "Write a memory" : "No memory written yet")}
-      </p>
+      <CardMemory
+        photo={photo}
+        date={dayLabel(memoryDay(photo), !photo.memory_date && !photo.taken_at)}
+      />
     </button>
   );
 });
@@ -1512,7 +1508,6 @@ export default function Album() {
                     key={p.id}
                     photo={p}
                     cache={cache}
-                    editable={editable(p)}
                     eager={i < 4}
                     open={openPhoto}
                   />

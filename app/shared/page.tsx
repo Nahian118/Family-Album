@@ -14,7 +14,7 @@ import { useSwipe } from "../useSwipe";
 import Emblem from "../Emblem";
 import { dayLabel } from "../../lib/memory";
 import VideoPlayer from "../VideoPlayer";
-import { GuestInfo } from "../PhotoInfo";
+import { GuestInfo, CardMemory } from "../PhotoInfo";
 type Picture = {
   adaptive?: boolean;
   is_video?: boolean;
@@ -443,8 +443,11 @@ export default function SharedAlbum() {
         {photos.map((p, i) => (
           <button key={p.id} className="print" onClick={() => select(i)}>
             <PictureView photo={p} token={token} />
-            <span>{dayLabel(p.date, p.uploaded)}</span>
-            {p.caption && <p>{p.caption}</p>}
+            <CardMemory
+              photo={p}
+              date={dayLabel(p.date, p.uploaded)}
+              token={token}
+            />
           </button>
         ))}
       </div>
@@ -521,12 +524,17 @@ export default function SharedAlbum() {
           </div>
           <div className="text-center py-4 px-6 max-h-[22dvh] overflow-auto">
             {error && <p role="alert">{error}</p>}
-            <div className="text-lg whitespace-pre-wrap">
-              {photo.caption || "No memory written yet"}
-            </div>
             <time>{dayLabel(photo.date, photo.uploaded)}</time>
+            {photo.caption.trim() && (
+              <div className="text-lg whitespace-pre-wrap">{photo.caption}</div>
+            )}
             {!photo.is_video && (
-              <GuestInfo key={photo.id} id={photo.id} token={token} />
+              <GuestInfo
+                key={photo.id}
+                id={photo.id}
+                token={token}
+                caption={photo.caption}
+              />
             )}
           </div>
         </dialog>

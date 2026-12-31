@@ -20,7 +20,12 @@ import {
 import type { Family, Photo, Note } from "../lib/types";
 import { dayLabel, memoryDay } from "../lib/memory";
 import { albumPath, treeOrderAlbums } from "../lib/albums";
-import { InfoFields, InfoList, usePhotoInfo } from "./PhotoInfo";
+import {
+  InfoFields,
+  InfoList,
+  MemoryLocation,
+  usePhotoInfo,
+} from "./PhotoInfo";
 
 type Props = {
   photo: Photo;
@@ -178,12 +183,15 @@ export default function PhotoDetails({
           )}
         </div>
       </div>
-      <div className="byline">
-        <strong>{photo.profiles.display_name}</strong>
-        {photo.profiles.relationship && " · " + photo.profiles.relationship}
-      </div>
-      <div className="photo-date">
-        {dayLabel(memoryDay(photo), !dated)}
+      <div className="photo-date">{dayLabel(memoryDay(photo), !dated)}</div>
+      {photo.caption.trim() && <p className="memory-story">{photo.caption}</p>}
+      <MemoryLocation location={info?.location} caption={photo.caption} />
+      <details className="photo-facts">
+        <summary>{photo.is_video ? "Video details" : "Photo details"}</summary>
+        <div className="byline">
+          Uploaded by <strong>{photo.profiles.display_name}</strong>
+          {photo.profiles.relationship && " · " + photo.profiles.relationship}
+        </div>
         {dated && (
           <small>
             Uploaded{" "}
@@ -194,23 +202,13 @@ export default function PhotoDetails({
             })}
           </small>
         )}
-      </div>
-      {!photo.is_video && (
-        <div className="photo-facts">
-          {info && <InfoList info={info} />}
-          {info === null && (
-            <button type="button" onClick={lookup.retry}>
-              Retry loading photo details
-            </button>
-          )}
-          {editable && (
-            <button className="edit-facts" onClick={() => show("edit")}>
-              <Pencil size={15} />
-              Edit photo details
-            </button>
-          )}
-        </div>
-      )}
+        {info && <InfoList info={info} />}
+        {info === null && (
+          <button type="button" onClick={lookup.retry}>
+            Retry loading photo details
+          </button>
+        )}
+      </details>
       {photo.is_video && editable && overVideoLimit && (
         <div className="trim-warning" role="status">
           <strong>This video is longer than 1 minute.</strong>
@@ -231,14 +229,12 @@ export default function PhotoDetails({
           )}
         </div>
       )}
-      {photo.caption ? (
-        <p className="memory-story">{photo.caption}</p>
-      ) : editable ? (
+      {editable && (!photo.is_video || !photo.caption.trim()) && (
         <button className="write-memory" onClick={() => show("edit")}>
           <Pencil size={15} />
-          Write a memory
+          {photo.is_video ? "Write a memory" : "Edit photo details"}
         </button>
-      ) : null}
+      )}
       <details className="photo-editor" ref={editor}>
         <summary hidden>Photo editor</summary>
         {action === "edit" && editable && (

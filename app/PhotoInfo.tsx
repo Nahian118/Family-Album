@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clock, MapPin, Camera, Scan } from "lucide-react";
 import {
   infoKeys,
@@ -67,37 +67,90 @@ export function InfoFields({
   );
 }
 
+export function MemoryLocation({
+  location,
+  caption,
+  card = false,
+}: {
+  location?: string;
+  caption: string;
+  card?: boolean;
+}) {
+  if (!location) return null;
+  return (
+    <div className={"memory-location" + (caption.trim() ? " compact" : "")}>
+      <MapPin size={15} aria-hidden="true" />
+      {card ? (
+        <div>{location}</div>
+      ) : (
+        <a
+          href={
+            "https://www.google.com/maps/search/?api=1&query=" +
+            encodeURIComponent(location)
+          }
+          target="_blank"
+          rel="noreferrer"
+          title="Open in Google Maps"
+        >
+          {location}
+        </a>
+      )}
+    </div>
+  );
+}
+
+export function CardMemory({
+  photo,
+  date,
+  token,
+}: {
+  photo: { id: string; caption: string; is_video?: boolean; info?: PhotoInfo };
+  date: string;
+  token?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const lookup = !photo.is_video && !photo.info;
+  useEffect(() => {
+    if (!lookup || visible || !ref.current) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [lookup, visible]);
+  const { info } = usePhotoInfo(
+    lookup && visible ? photo.id : undefined,
+    token,
+  );
+  return (
+    <div ref={ref}>
+      <span>{date}</span>
+      {photo.caption.trim() && <p>{photo.caption}</p>}
+      <MemoryLocation
+        card
+        location={(photo.info ?? info)?.location}
+        caption={photo.caption}
+      />
+    </div>
+  );
+}
+
 export function InfoList({ info }: { info: PhotoInfo }) {
-  if (!infoKeys.some((key) => info[key])) return null;
+  const fields = infoKeys.filter((key) => key !== "location" && info[key]);
+  if (!fields.length) return null;
   return (
     <dl className="photo-info">
-      {infoKeys.map((key) => {
+      {fields.map((key) => {
         const Icon = icons[key];
         const value = info[key];
-        if (!value) return null;
         return (
           <div key={key}>
             <dt>
               <Icon size={16} aria-hidden="true" />
               <span className="sr-only">{labels[key]}</span>
             </dt>
-            <dd>
-              {key === "location" ? (
-                <a
-                  href={
-                    "https://www.google.com/maps/search/?api=1&query=" +
-                    encodeURIComponent(value)
-                  }
-                  target="_blank"
-                  rel="noreferrer"
-                  title="Open in Google Maps"
-                >
-                  {value}
-                </a>
-              ) : (
-                value
-              )}
-            </dd>
+            <dd>{value}</dd>
           </div>
         );
       })}
@@ -143,7 +196,25 @@ export function usePhotoInfo(id: string | undefined, guestToken?: string) {
   return { info, retry: () => retry((n) => n + 1) };
 }
 
-export function GuestInfo({ id, token }: { id: string; token: string }) {
+export function GuestInfo({
+  id,
+  token,
+  caption,
+}: {
+  id: string;
+  token: string;
+  caption: string;
+}) {
   const { info } = usePhotoInfo(id, token);
-  return info ? <InfoList info={info} /> : null;
+  return info ? (
+    <>
+      <MemoryLocation location={info.location} caption={caption} />
+      {(info.time || info.camera || info.resolution) && (
+        <details className="guest-facts">
+          <summary>Photo details</summary>
+          <InfoList info={info} />
+        </details>
+      )}
+    </>
+  ) : null;
 }
