@@ -199,6 +199,13 @@ async function check() {
           });
         }
         if (action === "caption") return route.fulfill({ json: true });
+        if (action === "deletePhoto") {
+          const id = body.toString().match(/name="id"\r\n\r\n([^\r\n]+)/)?.[1];
+          const index = data.photos.findIndex((item) => item.id === id);
+          assert.ok(index >= 0);
+          data.photos.splice(index, 1);
+          return route.fulfill({ json: true });
+        }
         if (action === "album" || action === "editAlbum") {
           const field = (key) =>
             body
@@ -602,6 +609,60 @@ async function check() {
       fs.readFileSync(await fullAlbum.path()),
     );
     assert.equal(Object.keys(exported.files).length, 33);
+    // Delete at the end of the loaded page, then continue at the same slot.
+    await page.getByRole("button", { name: "Photos", exact: true }).click();
+    await page.locator(".print").first().click();
+    await page.getByLabel("Previous photo").click();
+    await page.getByText("30 / 33").waitFor();
+    async function deletePhoto(accept = true) {
+      await page.getByLabel("Photo options").click();
+      page.once("dialog", (d) => (accept ? d.accept() : d.dismiss()));
+      await page.getByText("Delete photo", { exact: true }).click();
+    }
+    await deletePhoto(false);
+    await page
+      .locator(".memory-story")
+      .filter({ hasText: "Page item 30" })
+      .waitFor();
+    await deletePhoto();
+    await page.getByText("30 / 32").waitFor();
+    await page
+      .locator(".memory-story")
+      .filter({ hasText: "Page item 31" })
+      .waitFor();
+    await deletePhoto();
+    await page.getByText("30 / 31").waitFor();
+    await page
+      .locator(".memory-story")
+      .filter({ hasText: "Page item 32" })
+      .waitFor();
+    await page.getByLabel("Next photo").click();
+    await deletePhoto();
+    await page.getByText("30 / 30").waitFor();
+    await page
+      .locator(".memory-story")
+      .filter({ hasText: "Page item 32" })
+      .waitFor();
+    await page.goBack();
+    await page.locator(".viewer").waitFor({ state: "hidden" });
+    await page.waitForFunction(() => {
+      const el = document.getElementById("memory-32");
+      return (
+        document.activeElement === el &&
+        el.getBoundingClientRect().top < innerHeight &&
+        el.getBoundingClientRect().bottom > 0
+      );
+    });
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Photos", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.equal(await page.locator(".print").count(), 30);
+    console.log(
+      "Repeated deletion, page boundary, last item and grid position passed",
+    );
     fs.mkdirSync(".runtime", { recursive: true });
     const levels = new Set();
     for (const quality of ["low", "high"])
@@ -672,6 +733,16 @@ async function check() {
     await page.getByLabel("Video options").click();
     assert.equal(await page.getByText("Rotate left").count(), 0);
     await page.getByText("Move to album").waitFor();
+    page.once("dialog", (d) => d.accept());
+    await page.getByText("Delete video", { exact: true }).click();
+    await page.getByText("No videos in this view.").waitFor();
+    await page.waitForFunction(() => !history.state?.viewer);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Videos", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
     console.log("Video filter, playback, seek and options passed");
     data.photos = [];
     data.albums.push({ id: "c", title: "Cousins Side" });

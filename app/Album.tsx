@@ -152,7 +152,11 @@ const PhotoCard = memo(function PhotoCard({
   open: (id: string) => void;
 }) {
   return (
-    <button className="print" onClick={() => open(photo.id)}>
+    <button
+      id={"memory-" + photo.id}
+      className="print"
+      onClick={() => open(photo.id)}
+    >
       <div className="photo-frame" data-rotation={photo.rotation}>
         <CachedPhoto photo={photo} cache={cache} thumb eager={eager} />
         {photo.is_video && <span className="clip-label">▶ Video</span>}
@@ -282,11 +286,30 @@ export default function Album() {
     history.pushState({ viewer: id }, "", location.href);
     view(id);
   }, []);
+  const [navigating, loadingAlbum] = useState(false);
+  const returnToCard = useRef("");
   useEffect(() => {
     // Swiping updates the same entry, so Back always closes the viewer.
     if (focus && history.state?.viewer && history.state.viewer !== focus)
       history.replaceState({ viewer: focus }, "", location.href);
   }, [focus]);
+  useEffect(() => {
+    if (!returnToCard.current) return;
+    if (focus) {
+      returnToCard.current = focus;
+      return;
+    }
+    const id = returnToCard.current;
+    returnToCard.current = "";
+    if (panel || navigating) return;
+    // Wait for the dialog to close and browser history to restore the grid.
+    const frame = requestAnimationFrame(() => {
+      const card = document.getElementById("memory-" + id);
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus, panel, navigating]);
   const [accessVersion, savedAccess] = useState(0);
   const contributor = data?.current?.role === "contributor";
   const family = data?.current?.id || "";
@@ -306,7 +329,6 @@ export default function Album() {
     );
   }
   const [resume, nextPart] = useState<(() => Promise<void>) | null>(null);
-  const [navigating, loadingAlbum] = useState(false);
   const navigation = useRef<AbortController | null>(null);
   const loadedAlbum = useRef("");
   async function browse(id: string, restoring = false, filter = "") {
@@ -938,10 +960,67 @@ export default function Album() {
       });
     };
   }
+  async function continueAfterDelete(deleted: Photo) {
+    const remaining = photos.filter((item) => item.id !== deleted.id);
+    let count = Math.max(remaining.length, total - 1);
+    // The next page shifts back one position once the server confirms deletion.
+    if (index === remaining.length && remaining.length < count) {
+      try {
+        const result = await page(remaining.length);
+        const seen = new Set(photos.map((item) => item.id));
+        for (const item of result.photos)
+          if (!seen.has(item.id)) remaining.push(item);
+        count = Math.max(remaining.length, result.total);
+      } catch {
+        warn(
+          "Deleted. Could not load the next page. Try Load more in the album.",
+        );
+      }
+    }
+    const next = remaining[index] ?? remaining.at(-1);
+    set(
+      (prev) =>
+        prev && {
+          ...prev,
+          photos: remaining,
+          total: count,
+          albums: prev.albums.map((a) => {
+            if (a.id !== deleted.album_id) return a;
+            const replacement = remaining.find(
+              (item) => item.album_id === a.id,
+            );
+            return {
+              ...a,
+              stats: [{ count: Math.max(0, (a.stats?.[0]?.count ?? 1) - 1) }],
+              cover:
+                a.cover?.[0]?.id !== deleted.id
+                  ? a.cover
+                  : replacement
+                    ? [
+                        {
+                          id: replacement.id,
+                          rotation: replacement.rotation ?? 0,
+                        },
+                      ]
+                    : [],
+            };
+          }),
+        },
+    );
+    comment([]);
+    notice("");
+    returnToCard.current = next?.id ?? "";
+    view(next?.id ?? "");
+    if (!next && history.state?.viewer && !pendingBack.current) history.back();
+  }
   function remove(action: string, id: string, label: string) {
     if (confirm(label))
       run(async () => {
         await post(action, id);
+        if (action === "deletePhoto" && photo?.id === id) {
+          await continueAfterDelete(photo);
+          return;
+        }
         const nextAlbum =
           action === "deleteAlbum"
             ? current?.parent_id &&
