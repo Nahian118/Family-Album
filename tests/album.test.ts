@@ -10,12 +10,27 @@ test("images are validated, resized and stripped of EXIF", async () => {
     create: { width: 1100, height: 500, channels: 3, background: "orange" },
   })
     .withExif({
+      IFD0: { Make: "Apple", Model: "iPhone 15" },
       IFD2: { DateTimeOriginal: "2023:04:20 11:22:33" },
-      IFD3: { GPSLatitudeRef: "N", GPSLatitude: "40/1 25/1 0/1" },
+      IFD3: {
+        GPSLatitudeRef: "N",
+        GPSLatitude: "40/1 25/1 0/1",
+        GPSLongitudeRef: "W",
+        GPSLongitude: "73/1 35/1 0/1",
+      },
     })
     .jpeg()
     .toBuffer();
-  const { full, thumb, taken_at } = await processPhoto(input, "image/jpeg");
+  const { full, thumb, taken_at, info } = await processPhoto(
+    input,
+    "image/jpeg",
+  );
+  assert.deepEqual(info, {
+    time: "11:22:33",
+    location: "40.416667, -73.583333",
+    camera: "Apple iPhone 15",
+    resolution: "1100 × 500",
+  });
   assert.equal(taken_at, "2023-04-20T11:22:33");
   assert.equal((await sharp(full).metadata()).width, 1100);
   assert.equal((await sharp(thumb).metadata()).width, 480);

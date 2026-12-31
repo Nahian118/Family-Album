@@ -14,6 +14,7 @@ import { useSwipe } from "../useSwipe";
 import Emblem from "../Emblem";
 import { dayLabel } from "../../lib/memory";
 import VideoPlayer from "../VideoPlayer";
+import { GuestInfo } from "../PhotoInfo";
 type Picture = {
   adaptive?: boolean;
   is_video?: boolean;
@@ -524,6 +525,9 @@ export default function SharedAlbum() {
               {photo.caption || "No memory written yet"}
             </div>
             <time>{dayLabel(photo.date, photo.uploaded)}</time>
+            {!photo.is_video && (
+              <GuestInfo key={photo.id} id={photo.id} token={token} />
+            )}
           </div>
         </dialog>
       )}

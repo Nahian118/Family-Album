@@ -51,6 +51,7 @@ import VideoTrim, { needsClip } from "./VideoTrim";
 import { zipParts, pictures } from "../lib/export";
 import { MemoryFields, type Draft } from "./MemoryFields";
 import { dayLabel, memoryDay } from "../lib/memory";
+import { infoFromForm, infoKeys } from "../lib/photoInfo";
 import { CachedPhoto, PhotoCache } from "./PhotoCache";
 import Storage from "./Storage";
 import { AlbumAccess, duration } from "./AlbumAccess";
@@ -817,7 +818,7 @@ export default function Album() {
             audience.shared &&
             audience.future !== false &&
             !confirm(
-              "Anyone with this album’s link can see these uploads and captions. Upload them?",
+              "Anyone with this album’s link can see these uploads, captions and photo details, including GPS locations. Upload them?",
             )
           )
             return;
@@ -833,12 +834,24 @@ export default function Album() {
             );
             payload.set(
               "memory_date",
-              String(form.get("date-" + draft.key) || ""),
+              form.get("date-" + draft.key) ===
+                form.get("auto-date-" + draft.key)
+                ? ""
+                : String(form.get("date-" + draft.key) || ""),
             );
             try {
               if (f.type.startsWith("video/")) {
                 await uploadVideo(f, payload, family, albumId, work);
                 continue;
+              }
+              const edits = form.get("edit_info-" + draft.key);
+              if (edits) {
+                payload.set("edit_info", String(edits));
+                for (const key of infoKeys)
+                  payload.set(
+                    "info-" + key,
+                    String(form.get("info-" + key + "-" + draft.key) ?? ""),
+                  );
               }
               if (f.size > inlineLimit) {
                 payload.set("type", f.type);
@@ -873,7 +886,14 @@ export default function Album() {
           await refresh(family, albumId);
           show("");
           return;
-        } else await post(action, id, form);
+        } else {
+          if (
+            action === "caption" &&
+            form.get("memory_date") === photo?.taken_at?.slice(0, 10)
+          )
+            form.set("memory_date", "");
+          await post(action, id, form);
+        }
         if (action === "caption") {
           el.closest("details")?.removeAttribute("open");
           notice("Memory saved.");
@@ -886,6 +906,9 @@ export default function Album() {
                       ? {
                           ...p,
                           caption: String(form.get("caption")).trim(),
+                          ...(form.has("edit_info")
+                            ? { info: infoFromForm(form) ?? undefined }
+                            : {}),
                           memory_date:
                             String(form.get("memory_date") || "") || null,
                         }
@@ -1741,12 +1764,12 @@ export default function Album() {
                     <details className="upload-review">
                       <summary>
                         Review {files.length}{" "}
-                        {files.length === 1 ? "file" : "files"} or add memories
-                        (optional)
+                        {files.length === 1 ? "file" : "files"} or edit details
                       </summary>
                       <p>
-                        You can add memories later. Leave dates blank to use the
-                        camera date or, if missing, the upload date.
+                        Photo details fill in automatically when available.
+                        Leave dates blank to use the camera date or, if missing,
+                        the upload date.
                       </p>
                       {files.map((draft) => (
                         <MemoryFields
@@ -1767,9 +1790,10 @@ export default function Album() {
                     </p>
                   )}
                   <p>
-                    Uploaded files, including possible GPS location, go to the
-                    family owner’s Drive. Relatives see copies with metadata
-                    removed.
+                    Originals go to the family owner’s Drive. Photo details,
+                    including GPS location when available, are visible to
+                    everyone with photo access. You can edit them before
+                    uploading.
                   </p>
                   <button
                     className="primary"

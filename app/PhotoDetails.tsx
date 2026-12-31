@@ -20,6 +20,7 @@ import {
 import type { Family, Photo, Note } from "../lib/types";
 import { dayLabel, memoryDay } from "../lib/memory";
 import { albumPath, treeOrderAlbums } from "../lib/albums";
+import { InfoFields, InfoList, usePhotoInfo } from "./PhotoInfo";
 
 type Props = {
   photo: Photo;
@@ -58,6 +59,10 @@ export default function PhotoDetails({
   const admin = data.me.admin;
   const contributor = data.current?.role === "contributor";
   const dated = photo.memory_date || photo.taken_at;
+  const lookup = usePhotoInfo(
+    photo.is_video || photo.info ? undefined : photo.id,
+  );
+  const info = photo.info ?? lookup.info;
   const title =
     albumPath(data.albums, photo.album_id) ||
     data.albums.find((a) => a.id === photo.album_id)?.title;
@@ -190,6 +195,22 @@ export default function PhotoDetails({
           </small>
         )}
       </div>
+      {!photo.is_video && (
+        <div className="photo-facts">
+          {info && <InfoList info={info} />}
+          {info === null && (
+            <button type="button" onClick={lookup.retry}>
+              Retry loading photo details
+            </button>
+          )}
+          {editable && (
+            <button className="edit-facts" onClick={() => show("edit")}>
+              <Pencil size={15} />
+              Edit photo details
+            </button>
+          )}
+        </div>
+      )}
       {photo.is_video && editable && overVideoLimit && (
         <div className="trim-warning" role="status">
           <strong>This video is longer than 1 minute.</strong>
@@ -238,13 +259,18 @@ export default function PhotoDetails({
                 aria-label="Memory date"
                 name="memory_date"
                 max="9999-12-31"
-                defaultValue={photo.memory_date || ""}
+                defaultValue={
+                  photo.memory_date || photo.taken_at?.slice(0, 10) || ""
+                }
               />
             </label>
             <small>
               Leave blank to use the{" "}
               {photo.taken_at ? "camera date" : "upload date"}.
             </small>
+            {!photo.is_video && info && (
+              <InfoFields key={JSON.stringify(info)} info={info} />
+            )}
             <button className="primary" disabled={busy}>
               Save memory
             </button>

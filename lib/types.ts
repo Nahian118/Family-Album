@@ -24,6 +24,7 @@ export const maxSize = 25 * 1024 * 1024;
 export const inlineLimit = 4 * 1024 * 1024;
 type Person = { display_name: string; relationship: string };
 export type Photo = {
+  info?: import("./photoInfo").PhotoInfo;
   id: string;
   album_id: string;
   adaptive?: boolean;

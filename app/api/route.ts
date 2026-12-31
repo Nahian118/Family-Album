@@ -11,6 +11,12 @@ import {
   movePreviews,
 } from "../../lib/preview";
 import { validDay } from "../../lib/memory";
+import { infoFromForm, infoKeys } from "../../lib/photoInfo";
+import {
+  infoMetadata,
+  loadPhotoInfo,
+  savePhotoInfo,
+} from "../../lib/photoInfoStore";
 import { access } from "../../lib/access";
 import { clean } from "../../lib/maintenance";
 import { budget } from "../../lib/budget";
@@ -71,10 +77,12 @@ async function read(req: Request) {
     // identity and current membership in the photo's family in one query.
     const { data } = await db
       .from("photos")
-      .select("id,family_id,rotation,is_video")
+      .select("id,family_id,rotation,is_video,taken_at")
       .eq("id", id)
       .maybeSingle();
     if (!data) return fail("Photo unavailable.", 404);
+    if (params.has("info") && !data.is_video)
+      return json(await loadPhotoInfo(data.family_id, id, data.taken_at));
     const original = params.has("original"),
       download = params.has("download");
     if (!original && !download && !params.has("comments")) {
@@ -372,6 +380,9 @@ async function write(req: Request) {
     return json(true);
   }
   const written = field("memory_date");
+  const details = form.has("edit_info") ? infoFromForm(form) : null;
+  if (form.has("edit_info") && !details)
+    return fail("Check the photo details.");
   if (["caption", "upload", "stage"].includes(action)) {
     if (field("caption").length > 500)
       return fail("Keep each memory to 500 characters or fewer.");
@@ -692,8 +703,8 @@ async function write(req: Request) {
         .from("comments")
         .insert({ family_id: space, photo_id: id, body: field("body") }),
     );
-  if (action === "caption")
-    return done(
+  if (action === "caption") {
+    const saved = await done(
       db
         .from("photos")
         .update({
@@ -701,8 +712,22 @@ async function write(req: Request) {
           ...(form.has("memory_date") ? { memory_date: written || null } : {}),
         })
         .eq("family_id", space)
-        .eq("id", id),
+        .eq("id", id)
+        .match(details ? { is_video: false } : {}),
     );
+    // A successful update under the user's RLS policy authorizes this edit.
+    if (saved.ok && details) {
+      try {
+        await savePhotoInfo(id, details);
+      } catch {
+        return fail(
+          "Memory saved, but photo details could not be saved. Please retry.",
+          503,
+        );
+      }
+    }
+    return saved;
+  }
   const row = await driveRow(space);
   if (action === "nominate" && owner) {
     const { data } = await db
@@ -866,8 +891,14 @@ async function write(req: Request) {
       photo.full,
       await screenCopy(photo.full),
     );
+    if (details) {
+      const edits = field("edit_info").split(",");
+      for (const key of infoKeys)
+        if (edits.includes(key)) photo.info[key] = details[key];
+    }
     const b = await storage.upload(thumb, photo.thumb, {
       contentType: "image/webp",
+      metadata: infoMetadata(photo.info),
     });
     if (!b.error && (await db.rpc("space_role", { space })).data) {
       const { error } = await adminDb.rpc(

@@ -129,8 +129,8 @@ export default function Storage({
       <p>
         New family spaces use one private Family Albums folder per Drive
         account. Each album gets a subfolder with its first upload. Originals
-        may contain GPS coordinates. Relatives see processed copies through the
-        album.
+        may contain GPS coordinates. People with access, including guests, can
+        see the saved location and camera details beside the photo.
       </p>
       {drive.connected && (
         <>

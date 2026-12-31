@@ -30,7 +30,10 @@ export default function Privacy() {
         folder and file identifiers and an encrypted refresh token to organize
         files, display photos and videos and run backups. The app saves original
         photos and videos, including any GPS data, and processed copies on the
-        owner’s Drive. Family members see copies with embedded metadata removed.
+        owner’s Drive. The app removes embedded metadata from playback and
+        viewing copies. It separately displays photo details such as capture
+        time, camera, dimensions and GPS location to people with access,
+        including guests. Uploaders and admins can edit these details.
         A nominated admin who accepts a transfer can copy originals to their
         Drive. The former owner keeps their files.
       </p>

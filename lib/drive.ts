@@ -435,6 +435,14 @@ export class Files {
       if (!(e instanceof Error && e.message.endsWith("(404)"))) throw e;
     }
   }
+  async imageProperties(id: string) {
+    const response = await this.request(
+      "files/" +
+        safeId(id) +
+        "?fields=imageMediaMetadata(width,height,time,cameraMake,cameraModel,location)",
+    );
+    return (await response.json()).imageMediaMetadata;
+  }
   async videoProperties(id: string) {
     const response = await this.request(
       "files/" + safeId(id) + "?fields=appProperties",

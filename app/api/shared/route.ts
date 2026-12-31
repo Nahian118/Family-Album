@@ -1,4 +1,5 @@
 import { memoryDay } from "../../../lib/memory";
+import { loadPhotoInfo } from "../../../lib/photoInfoStore";
 import { budget } from "../../../lib/budget";
 import { authorizeLink, unlock, uuid, previewCode } from "../../../lib/share";
 import { service } from "../../../lib/server";
@@ -114,7 +115,7 @@ export async function GET(req: Request) {
       return missing();
     let check = db
       .from("photos")
-      .select("id,is_video,rotation")
+      .select("id,is_video,rotation,taken_at")
       .eq("album_id", album)
       .eq("family_id", entry.family_id)
       .eq("id", photo);
@@ -122,6 +123,11 @@ export async function GET(req: Request) {
     const { data: allowed, error: photoError } = await check.maybeSingle();
     if (photoError) throw photoError;
     if (!allowed) return missing();
+    if (params.has("info") && !allowed.is_video)
+      return Response.json(
+        await loadPhotoInfo(entry.family_id, photo, allowed.taken_at),
+        { headers },
+      );
     const storage = db.storage.from("family-photos");
     if (params.has("thumb")) {
       const { data } = await storage.download(photo + "/thumb.webp");

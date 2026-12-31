@@ -1,11 +1,12 @@
 import sharp from "sharp";
-import exifr from "exifr";
+import { extractPhotoInfo } from "./photoInfo";
 import { formats, maxSize } from "./types";
 const pixels = 60_000_000;
 export async function processPhoto(bytes: Buffer, type: string) {
   if (!formats.includes(type) || !bytes.length || bytes.length > maxSize)
     throw Error("Invalid file");
   let source = sharp(bytes, { limitInputPixels: pixels });
+  let dimensions: { width: number; height: number };
   if (type === "image/heic") {
     // The bundled Sharp binary may lack HEVC support. Inspect the file
     // type box and decode with libheif instead.
@@ -22,6 +23,7 @@ export async function processPhoto(bytes: Buffer, type: string) {
     try {
       if (frames[0].width * frames[0].height > pixels) throw Error("Too large");
       const { data, width, height } = await frames[0].decode();
+      dimensions = { width, height };
       source = sharp(Buffer.from(data), {
         raw: { width, height, channels: 4 },
       });
@@ -30,24 +32,15 @@ export async function processPhoto(bytes: Buffer, type: string) {
     }
   } else {
     const info = await source.metadata();
+    dimensions = info;
     if (type !== "image/" + info.format) throw Error("Wrong type");
     source.autoOrient();
   }
-  const meta = await exifr
-    .parse(bytes, { pick: ["DateTimeOriginal"], reviveValues: false })
-    .catch(() => null);
-  const stamp = String(meta?.DateTimeOriginal ?? "").match(
-    /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/,
+  const { taken_at, info } = await extractPhotoInfo(
+    bytes,
+    dimensions.width,
+    dimensions.height,
   );
-  const taken = stamp
-    ? stamp[1] + "-" + stamp[2] + "-" + stamp[3] + "T" + stamp[4]
-    : null;
-  const taken_at =
-    taken &&
-    Number.isFinite(Date.parse(taken + "Z")) &&
-    new Date(taken + "Z").toISOString().startsWith(taken)
-      ? taken
-      : null;
   source.flatten({ background: "#fff" });
   const full = await source
     .clone()
@@ -62,5 +55,5 @@ export async function processPhoto(bytes: Buffer, type: string) {
     })
     .webp({ quality: 76 })
     .toBuffer();
-  return { full, thumb, taken_at };
+  return { full, thumb, taken_at, info };
 }

@@ -903,10 +903,38 @@ details {
 .photo-date {
   margin-top: 4px;
 }
+.photo-info {
+  display: flex;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.photo-info div {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+}
+.photo-info a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.photo-facts .photo-info {
+  flex-direction: column;
+}
+.photo-facts .photo-info svg {
+  color: var(--clay);
+}
+.showcase .photo-info {
+  justify-content: center;
+}
 .photo-date small {
   display: block;
   font-size: 13px;
 }
+.edit-facts,
 .write-memory {
   color: var(--clay);
   padding-inline: 0;

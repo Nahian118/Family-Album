@@ -138,6 +138,12 @@ async function check() {
       return route.fulfill({ json: {} });
     });
     const viewerRequests = [];
+    const details = {
+      time: "11:22:33",
+      location: "Dhaka",
+      camera: "Camera 1",
+      resolution: "1100 × 500",
+    };
     let slow = true,
       locked = false;
     await page.route(origin + "/api**", async (route) => {
@@ -154,6 +160,8 @@ async function check() {
           request.headers()["x-album-session"] !== "guest-session"
         )
           return route.fulfill({ status: 401 });
+        if (request.url().endsWith("&info"))
+          return route.fulfill({ json: details });
         if (
           slow &&
           request.url().includes("?photo=1") &&
@@ -227,6 +235,8 @@ async function check() {
         data.profile = profiles;
         return route.fulfill({ json: true });
       }
+      if (request.url().endsWith("&info"))
+        return route.fulfill({ json: details });
       if (request.url().includes("comments"))
         return route.fulfill({ json: [] });
       if (request.url().includes("quota"))
@@ -352,6 +362,7 @@ async function check() {
     await page.goto(link);
     await page.getByText("Sunday in the garden").waitFor();
     await page.getByText("Play slideshow").click();
+    await page.locator("dialog .photo-info").getByText("Dhaka").waitFor();
     await page.waitForTimeout(6100);
     assert.ok(await page.locator("dialog").getByText("1 / 2").isVisible());
     await page.locator("dialog .guest-image img").waitFor();
@@ -395,13 +406,16 @@ async function check() {
       1,
     );
     await page.getByText("2 / 2").waitFor();
+    await page.locator("dialog .photo-info").getByText("Camera 1").waitFor();
     await page.getByLabel("Photo options").click();
     await page.getByText("Edit memory").click();
     await page
       .getByLabel("Caption", { exact: true })
       .fill("First Eid together");
     await page.getByLabel("Memory date").fill("1998-01-30");
+    await page.getByLabel("Location", { exact: true }).fill("Savar");
     await page.getByText("Save memory").click();
+    await page.locator("dialog .photo-info").getByText("Savar").waitFor();
     await page.locator("dialog").getByText("30 January 1998").waitFor();
     await page.locator(".print").getByText("First Eid together").waitFor();
     await page.getByLabel("Photo options").click();
@@ -449,8 +463,44 @@ async function check() {
       .getByText("Add Photos & Videos", { exact: true })
       .first()
       .click();
-    await page.locator("[type=file]").setInputFiles("public/cover.webp");
+    const fixture = await require("sharp")({
+      create: { width: 160, height: 90, channels: 3, background: "blue" },
+    })
+      .withExif({
+        IFD0: { Make: "Example", Model: "Camera" },
+        IFD2: { DateTimeOriginal: "2021:09:16 08:12:45" },
+        IFD3: {
+          GPSLatitudeRef: "N",
+          GPSLatitude: "23/1 30/1 0/1",
+          GPSLongitudeRef: "E",
+          GPSLongitude: "90/1 15/1 0/1",
+        },
+      })
+      .jpeg()
+      .toBuffer();
+    await page
+      .locator("[type=file]")
+      .setInputFiles({
+        name: "example.jpg",
+        mimeType: "image/jpeg",
+        buffer: fixture,
+      });
     await page.locator(".upload-review summary").click();
+    await page.getByLabel("Time taken").waitFor();
+    assert.equal(await page.getByLabel("Time taken").inputValue(), "08:12:45");
+    assert.equal(
+      await page.getByLabel("Memory date").inputValue(),
+      "2021-09-16",
+    );
+    assert.equal(
+      await page.getByLabel("Camera or phone").inputValue(),
+      "Example Camera",
+    );
+    assert.equal(
+      await page.getByLabel("Location", { exact: true }).inputValue(),
+      "23.500000, 90.250000",
+    );
+    await page.getByLabel("Location", { exact: true }).fill("Dhaka");
     await page.getByLabel("Write a memory").fill("At the lake");
     await page.getByLabel("Memory date").fill("1995-05-12");
     await page.getByText("Upload 1 photo").click();
