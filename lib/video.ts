@@ -8,7 +8,7 @@ import { videoLengthError } from "./types";
 export class VideoDurationError extends Error {}
 
 const run = promisify(execFile);
-// The worker keeps both input and output on disk, independent of video size.
+// The worker keeps the input and playback copy on disk.
 export async function encodeVideo(dir: string, maxSeconds?: number) {
   const convert = (args: string[]) =>
     run(
@@ -55,9 +55,6 @@ export async function encodeVideo(dir: string, maxSeconds?: number) {
   const date = stderr.match(
     /creation_time\s*:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)/,
   )?.[1];
-  const size = stderr.match(/Video:[^\n]*?\b(\d{2,5})x(\d{2,5})\b/);
-  if (!size) throw Error("Video dimensions unavailable");
-  const [w, h] = [Number(size[1]), Number(size[2])].sort((a, b) => b - a);
   const hdr = /smpte2084|arib-std-b67/.test(stderr);
   const colors = hdr
     ? [
@@ -68,96 +65,76 @@ export async function encodeVideo(dir: string, maxSeconds?: number) {
         "zscale=t=bt709:m=bt709:r=tv",
       ]
     : [];
-  const render = async (
-    name: string,
-    width: number,
-    height: number,
-    rate: number,
-  ) => {
-    const scale =
-      "scale='if(gte(iw,ih),min(iw," +
-      width +
-      "),min(iw," +
-      height +
-      "))':'if(gte(iw,ih),min(ih," +
-      height +
-      "),min(ih," +
-      width +
-      "))':force_original_aspect_ratio=decrease:force_divisible_by=2";
-    const filters = ["fps=30", scale, "setsar=1", ...colors, "format=yuv420p"];
-    await convert([
-      "-loglevel",
-      "error",
-      "-map",
-      "0:a:0?",
-      ...(maxSeconds === undefined ? [] : ["-t", String(maxSeconds)]),
-      "-map_metadata",
-      "-1",
-      "-map_metadata:s",
-      "-1",
-      "-map_chapters",
-      "-1",
-      "-vf",
-      filters.join(","),
-      "-c:v",
-      "libx264",
-      "-threads",
-      "2",
-      "-profile:v",
-      "high",
-      "-preset",
-      "veryfast",
-      "-crf",
-      "22",
-      "-maxrate",
-      rate + "k",
-      "-bufsize",
-      rate * 2 + "k",
-      "-g",
-      "120",
-      "-sc_threshold",
-      "0",
-      "-c:a",
-      "aac",
-      "-ac",
-      "2",
-      "-ar",
-      "48000",
-      "-b:a",
-      "128k",
-      "-hls_segment_type",
-      "fmp4",
-      "-hls_time",
-      "4",
-      "-hls_flags",
-      "single_file+independent_segments",
-      "-hls_playlist_type",
-      "vod",
-      "-hls_segment_filename",
-      name + ".mp4",
-      name + ".m3u8",
-      ...(name === "high"
-        ? [
-            "-map",
-            "0:V:0",
-            "-frames:v",
-            "1",
-            "-vf",
-            ["scale=480:-2", ...colors, "format=yuv420p"].join(","),
-            "poster.png",
-          ]
-        : []),
-    ]);
-    return readFile(join(dir, name + ".m3u8"), "utf8");
-  };
-  const dual = w > 1280 || h > 720;
-  const high = await render("high", 1920, 1080, dual ? 4800 : 2100);
-  const low = dual ? await render("low", 1280, 720, 2100) : null;
+  // The existing HLS schema calls the primary stream "high", even for a single rendition.
+  const scale =
+    "scale='min(iw,if(gte(iw,ih),1280,720))':'min(ih,if(gte(iw,ih),720,1280))'" +
+    ":force_original_aspect_ratio=decrease:force_divisible_by=2";
+  const filters = ["fps=30", scale, "setsar=1", ...colors, "format=yuv420p"];
+  await convert([
+    "-loglevel",
+    "error",
+    "-map",
+    "0:a:0?",
+    ...(maxSeconds === undefined ? [] : ["-t", String(maxSeconds)]),
+    "-map_metadata",
+    "-1",
+    "-map_metadata:s",
+    "-1",
+    "-map_chapters",
+    "-1",
+    "-vf",
+    filters.join(","),
+    "-c:v",
+    "libx264",
+    "-threads",
+    "2",
+    "-profile:v",
+    "high",
+    "-preset",
+    "superfast",
+    "-crf",
+    "22",
+    "-maxrate",
+    "2100k",
+    "-bufsize",
+    "4200k",
+    "-g",
+    "120",
+    "-sc_threshold",
+    "0",
+    "-c:a",
+    "aac",
+    "-ac",
+    "2",
+    "-ar",
+    "48000",
+    "-b:a",
+    "128k",
+    "-hls_segment_type",
+    "fmp4",
+    "-hls_time",
+    "4",
+    "-hls_flags",
+    "single_file+independent_segments",
+    "-hls_playlist_type",
+    "vod",
+    "-hls_segment_filename",
+    "high.mp4",
+    "high.m3u8",
+    "-map",
+    "0:V:0",
+    "-frames:v",
+    "1",
+    "-vf",
+    ["scale=480:-2", ...colors, "format=yuv420p"].join(","),
+    "poster.png",
+  ]);
+  const high = await readFile(join(dir, "high.m3u8"), "utf8");
   const thumb = await sharp(join(dir, "poster.png"))
     .webp({ quality: 82 })
     .toBuffer();
   return {
-    playlists: { high, low },
+    playlists: { high, low: null },
     thumb,
     taken_at: date && Number.isFinite(Date.parse(date + "Z")) ? date : null,
   };

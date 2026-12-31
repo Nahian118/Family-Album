@@ -75,10 +75,11 @@ test("Worker checks original and uploads verified playback and poster before pub
       }
       if (path.endsWith("/finish_video")) {
         const body = JSON.parse(String(init.body));
-        assert.ok(
-          poster && body.high_file === "copy1" && body.low_file === "copy2",
-        );
-        assert.ok(body.lists.low.includes("low.mp4"));
+        assert.ok(poster && body.high_file === "copy1");
+        assert.equal(copies, 1);
+        assert.equal(body.low_file, null);
+        assert.equal(body.lists.low, null);
+        assert.ok(body.lists.high.includes("high.mp4"));
         published = true;
         return new Response(null, { status: 204 });
       }

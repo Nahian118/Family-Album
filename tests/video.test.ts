@@ -128,51 +128,52 @@ for (const hdr of [false, true]) {
     },
   );
 }
-test("UHD originals produce aligned 1080p and 720p playback copies", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "video-dual-"));
-  try {
-    execFileSync(ffmpeg, [
-      "-v",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=blue:size=3840x2160:rate=24",
-      "-t",
-      "0.5",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "ultrafast",
-      "-f",
-      "mp4",
-      join(dir, "source"),
-    ]);
-    const { playlists } = await encodeVideo(dir);
-    assert.ok(playlists.low);
-    assert.deepEqual(
-      playlists.high.match(/#EXTINF:.+/g),
-      playlists.low.match(/#EXTINF:.+/g),
-    );
-    for (const [level, dimensions] of [
-      ["high", "1920x1080"],
-      ["low", "1280x720"],
-    ]) {
+for (const [size, dimensions] of [
+  ["3840x2160", "1280x720"],
+  ["1080x1920", "720x1280"],
+  ["640x360", "640x360"],
+]) {
+  test(`${size} keeps its original and creates one ${dimensions} playback copy`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "video-single-"));
+    try {
+      execFileSync(ffmpeg, [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=blue:size=" + size + ":rate=24",
+        "-t",
+        "0.5",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-f",
+        "mp4",
+        join(dir, "source"),
+      ]);
+      const source = await readFile(join(dir, "source"));
+      const { playlists } = await encodeVideo(dir);
+      assert.deepEqual(await readFile(join(dir, "source")), source);
+      assert.equal(playlists.low, null);
+      assert.match(playlists.high, /high\.mp4/);
+      await assert.rejects(readFile(join(dir, "low.mp4")), { code: "ENOENT" });
       const check = require("node:child_process").spawnSync(ffmpeg, [
         "-hide_banner",
         "-i",
-        join(dir, level + ".mp4"),
+        join(dir, "high.mp4"),
         "-f",
         "null",
         "-",
       ]);
       assert.equal(check.status, 0);
       assert.ok(check.stderr.toString().includes(dimensions));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
+  });
+}
 test("New uploads accept one minute, reject longer clips and preserve legacy uploads", async () => {
   const dir = await mkdtemp(join(tmpdir(), "video-limit-"));
   try {

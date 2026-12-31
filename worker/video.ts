@@ -12,13 +12,13 @@ import { sendPart, startSession } from "../lib/resumable";
 import { encodeVideo, VideoDurationError } from "../lib/video";
 import { videoSeconds } from "../lib/types";
 
-async function upload(files: Files, dir: string, job: any, name: string) {
-  const path = join(dir, name + ".mp4"),
+async function upload(files: Files, dir: string, job: any) {
+  const path = join(dir, "high.mp4"),
     total = (await stat(path)).size;
   const session = await startSession(
     files,
     job.folder,
-    job.id + " - " + name + ".mp4",
+    job.id + " - high.mp4",
     "video/mp4",
     total,
   );
@@ -70,7 +70,7 @@ export async function work() {
       () => {},
     );
   }, 60000);
-  const copies: string[] = [];
+  let copy: string | undefined;
   try {
     if (job.attempts > 3) throw Error("Retry limit");
     const row = await driveRow(job.family_id);
@@ -105,8 +105,7 @@ export async function work() {
     if (current?.id !== job.drive_id) throw Error("Drive changed");
     const files = await connectDrive(current);
     await owned().select("id").single().throwOnError();
-    copies.push(await upload(files, dir, job, "high"));
-    if (output.playlists.low) copies.push(await upload(files, dir, job, "low"));
+    copy = await upload(files, dir, job);
     const thumb = await db.storage
       .from("family-photos")
       .upload(job.id + "/thumb.webp", output.thumb, {
@@ -118,8 +117,8 @@ export async function work() {
       .rpc("finish_video", {
         job: job.id,
         claim: job.lease,
-        high_file: copies[0],
-        low_file: copies[1] ?? null,
+        high_file: copy,
+        low_file: null,
         lists: output.playlists,
         taken_at: output.taken_at,
       })
@@ -149,10 +148,10 @@ export async function work() {
       .eq("lease", job.lease)
       .select("id")
       .maybeSingle();
-    if (retry && copies.length)
+    if (retry && copy)
       await db
         .from("drive_trash")
-        .upsert(copies.map((file_id) => ({ drive_id: job.drive_id, file_id })));
+        .upsert({ drive_id: job.drive_id, file_id: copy });
   } finally {
     clearInterval(heartbeat);
     await rm(dir, { recursive: true, force: true });
