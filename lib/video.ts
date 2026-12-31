@@ -3,10 +3,13 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { videoLengthError } from "./types";
+
+export class VideoDurationError extends Error {}
 
 const run = promisify(execFile);
 // The worker keeps both input and output on disk, independent of video size.
-export async function encodeVideo(dir: string) {
+export async function encodeVideo(dir: string, maxSeconds?: number) {
   const convert = (args: string[]) =>
     run(
       require("ffmpeg-static"),
@@ -37,6 +40,18 @@ export async function encodeVideo(dir: string) {
       },
     );
   const { stderr } = await convert(["-frames:v", "1", "-f", "null", "-"]);
+  if (maxSeconds !== undefined) {
+    const duration = stderr.match(
+      /^\s*Duration: (\d+):(\d+):(\d+(?:\.\d+)?),/m,
+    );
+    if (!duration) throw new VideoDurationError("Cannot verify video length.");
+    const seconds =
+      Number(duration[1]) * 3600 +
+      Number(duration[2]) * 60 +
+      Number(duration[3]);
+    if (seconds <= 0 || seconds > maxSeconds)
+      throw new VideoDurationError(videoLengthError);
+  }
   const date = stderr.match(
     /creation_time\s*:\s*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)/,
   )?.[1];
@@ -75,6 +90,7 @@ export async function encodeVideo(dir: string) {
       "error",
       "-map",
       "0:a:0?",
+      ...(maxSeconds === undefined ? [] : ["-t", String(maxSeconds)]),
       "-map_metadata",
       "-1",
       "-map_metadata:s",

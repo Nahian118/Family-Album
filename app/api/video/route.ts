@@ -9,6 +9,8 @@ import { validDay } from "../../../lib/memory";
 import {
   videoTypes,
   videoLimit,
+  videoSeconds,
+  videoLengthError,
   inlineLimit,
   extension,
 } from "../../../lib/types";
@@ -68,6 +70,12 @@ export async function POST(req: Request) {
     const row = await driveRow(space);
     if (!row?.secret) return fail("Reconnect Drive.", 403);
     if (action === "begin") {
+      const duration = field("duration");
+      if (
+        duration !== "unknown" &&
+        !(Number(duration) > 0 && Number(duration) <= videoSeconds)
+      )
+        return fail(videoLengthError);
       const bytes = Number(field("size")),
         fingerprint = field("fingerprint"),
         mime = field("type"),
@@ -128,6 +136,7 @@ export async function POST(req: Request) {
         id + " - original." + extension(mime),
         mime,
         bytes,
+        { maxVideoSeconds: String(videoSeconds) },
       );
       await admin
         .from("video_jobs")

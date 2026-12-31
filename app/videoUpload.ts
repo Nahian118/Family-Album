@@ -1,11 +1,39 @@
-import { inlineLimit } from "../lib/types";
+import { inlineLimit, videoLengthError, videoSeconds } from "../lib/types";
+
+// The worker also checks formats the browser cannot probe.
+export function readDuration(file: File): Promise<number | null> {
+  const video = document.createElement("video");
+  const url = URL.createObjectURL(file);
+  return new Promise((resolve) => {
+    const finish = () => {
+      const seconds = video.duration;
+      clearTimeout(timer);
+      video.onloadedmetadata = video.onerror = null;
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(seconds) && seconds > 0 ? seconds : null);
+    };
+    const timer = setTimeout(finish, 10000);
+    video.preload = "metadata";
+    video.onloadedmetadata = video.onerror = finish;
+    video.src = url;
+  });
+}
+
 export async function uploadVideo(
   file: File,
   metadata: FormData,
   family: string,
   album: string,
   progress: (text: string) => void,
+  probe = readDuration,
 ) {
+  progress("Checking video length…");
+  const duration = await probe(file);
+  if (duration !== null && duration > videoSeconds)
+    throw Error(file.name + ": " + videoLengthError);
+  metadata.set("duration", duration === null ? "unknown" : String(duration));
   const { sha256 } = await import("@noble/hashes/sha2.js");
   const digest = sha256.create();
   for (let i = 0; i < file.size; i += inlineLimit) {

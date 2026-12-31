@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { service } from "../lib/service";
 import { connectDrive, driveRow, type Files } from "../lib/drive";
 import { sendPart, startSession } from "../lib/resumable";
-import { encodeVideo } from "../lib/video";
+import { encodeVideo, VideoDurationError } from "../lib/video";
+import { videoSeconds } from "../lib/types";
 
 async function upload(files: Files, dir: string, job: any, name: string) {
   const path = join(dir, name + ".mp4"),
@@ -74,7 +75,10 @@ export async function work() {
     if (job.attempts > 3) throw Error("Retry limit");
     const row = await driveRow(job.family_id);
     if (row?.id !== job.drive_id) throw Error("Drive changed");
-    const source = await (await connectDrive(row)).read(job.original);
+    const drive = await connectDrive(row);
+    // Originals queued before the duration policy have no limit marker.
+    const properties = await drive.videoProperties(job.original);
+    const source = await drive.read(job.original);
     if (!source.body) throw Error("Missing original");
     const hash = createHash("sha256");
     await pipeline(
@@ -93,7 +97,10 @@ export async function work() {
       createWriteStream(join(dir, "source")),
     );
     if (hash.digest("hex") !== job.fingerprint) throw Error("Original changed");
-    const output = await encodeVideo(dir);
+    const output = await encodeVideo(
+      dir,
+      properties?.maxVideoSeconds ? videoSeconds : undefined,
+    );
     const current = await driveRow(job.family_id);
     if (current?.id !== job.drive_id) throw Error("Drive changed");
     const files = await connectDrive(current);
@@ -131,7 +138,10 @@ export async function work() {
     const { data: retry } = await db
       .from("video_jobs")
       .update({
-        state: job.attempts >= 3 ? "failed" : "queued",
+        state:
+          job.attempts >= 3 || e instanceof VideoDurationError
+            ? "failed"
+            : "queued",
         lease: null,
         updated_at: new Date().toISOString(),
       })

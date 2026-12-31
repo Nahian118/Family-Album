@@ -47,6 +47,7 @@ import {
 import { uploadVideo } from "./videoUpload";
 import VideoPlayer from "./VideoPlayer";
 import VideoJobs from "./VideoJobs";
+import VideoTrim, { needsClip } from "./VideoTrim";
 import { zipParts, pictures } from "../lib/export";
 import { MemoryFields, type Draft } from "./MemoryFields";
 import { dayLabel, memoryDay } from "../lib/memory";
@@ -166,10 +167,17 @@ const PhotoCard = memo(function PhotoCard({
     </button>
   );
 });
-function Clip({ photo }: { photo: Photo }) {
+function Clip({
+  photo,
+  onLimitChange,
+}: {
+  photo: Photo;
+  onLimitChange: (overLimit: boolean) => void;
+}) {
   return (
     <VideoPlayer
       photo={photo}
+      onLimitChange={onLimitChange}
       url={"/api?photo=" + photo.id + "&view"}
       poster={
         document.getElementById("thumb-" + photo.id)?.getAttribute("src") ||
@@ -247,6 +255,7 @@ export default function Album() {
     [panel, show] = useState(""),
     [focus, view] = useState("");
   const [noteVersion, refreshNotes] = useState(0);
+  const [longVideoId, setLongVideoId] = useState("");
   const [notes, comment] = useState<Note[]>([]),
     [error, warn] = useState(""),
     [busy, work] = useState(""),
@@ -800,6 +809,8 @@ export default function Album() {
         }
         if (action === "upload") {
           if (!files.length) throw Error("Choose photos or videos first.");
+          if (files.some(needsClip))
+            throw Error("Finish checking or trimming your videos first.");
           const albumId = String(form.get("album"));
           const audience = await post("audience", albumId);
           if (
@@ -924,6 +935,11 @@ export default function Album() {
         await refresh(family, nextAlbum);
       });
   }
+  const updateVideo = useCallback((key: string, changes: Partial<Draft>) => {
+    choose((prev) =>
+      prev.map((d) => (d.key === key ? { ...d, ...changes } : d)),
+    );
+  }, []);
   function add(list: FileList | null) {
     const selected = Array.from(list || []).map((file) => {
       if (mediaTypes.includes(file.type)) return file;
@@ -941,7 +957,7 @@ export default function Album() {
           !mediaTypes.includes(f.type) || f.size > sizeLimit(f.type) || !f.size,
       )
     ) {
-      warn("Choose a supported photo up to 25 MiB or video up to 5 GiB.");
+      warn("Choose a photo up to 25 MiB or a video up to 1 minute and 5 GiB.");
       return;
     }
     warn("");
@@ -1687,7 +1703,8 @@ export default function Album() {
                     Choose photos or videos, or drop them here
                     <small>JPEG, PNG, WebP, HEIC · 25 MiB each</small>
                     <small>
-                      MP4, MOV, WebM, MKV, AVI, M4V, 3GP · 5 GiB each
+                      MP4, MOV, WebM, MKV, AVI, M4V, 3GP · Up to 1 minute and 5
+                      GiB each
                     </small>
                     <input
                       className="sr-only"
@@ -1703,6 +1720,23 @@ export default function Album() {
                       }}
                     />
                   </label>
+                  {files
+                    .filter((d) => d.file.type.startsWith("video/"))
+                    .map((d) => (
+                      <VideoTrim
+                        key={d.key}
+                        draft={d}
+                        update={updateVideo}
+                        busy={!!busy}
+                        run={run}
+                        work={work}
+                        remove={() =>
+                          choose((prev) =>
+                            prev.filter((item) => item.key !== d.key),
+                          )
+                        }
+                      />
+                    ))}
                   {files.length > 0 && (
                     <details className="upload-review">
                       <summary>
@@ -1728,18 +1762,18 @@ export default function Album() {
                   )}
                   {files.some((d) => d.file.type.startsWith("video/")) && (
                     <p>
-                      Videos appear after processing. To resume, select the same
-                      file and album.
+                      Videos appear after processing. If an upload stops, retry
+                      it here to keep your trim settings.
                     </p>
                   )}
                   <p>
-                    Original files, including possible GPS location, go to the
+                    Uploaded files, including possible GPS location, go to the
                     family owner’s Drive. Relatives see copies with metadata
                     removed.
                   </p>
                   <button
                     className="primary"
-                    disabled={!files.length || !!busy}
+                    disabled={!files.length || !!busy || files.some(needsClip)}
                   >
                     Upload {files.length || ""}{" "}
                     {files.some((d) => d.file.type.startsWith("video/"))
@@ -1765,7 +1799,11 @@ export default function Album() {
               Back
             </button>
             {photo.is_video ? (
-              <Clip key={photo.id} photo={photo} />
+              <Clip
+                key={photo.id}
+                photo={photo}
+                onLimitChange={(over) => setLongVideoId(over ? photo.id : "")}
+              />
             ) : (
               <div className="photo-orientation" data-rotation={photo.rotation}>
                 <MemoryImage
@@ -1804,6 +1842,7 @@ export default function Album() {
           </div>
           <PhotoDetails
             key={photo.id}
+            overVideoLimit={photo.id === longVideoId}
             photo={photo}
             data={data}
             notes={notes}

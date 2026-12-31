@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 
-export type Draft = { file: File; key: string };
+export type Draft = {
+  file: File;
+  key: string;
+  original?: File;
+  editing?: boolean;
+  duration?: number | null;
+};
 export function MemoryFields({
   draft,
   remove,

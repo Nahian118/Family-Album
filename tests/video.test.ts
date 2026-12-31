@@ -173,6 +173,40 @@ test("UHD originals produce aligned 1080p and 720p playback copies", async () =>
     await rm(dir, { recursive: true, force: true });
   }
 });
+test("New uploads accept one minute, reject longer clips and preserve legacy uploads", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "video-limit-"));
+  try {
+    const generate = (duration: string) =>
+      execFileSync(ffmpeg, [
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=blue:size=48x32:rate=10",
+        "-t",
+        duration,
+        "-c:v",
+        "libx264",
+        "-f",
+        "mp4",
+        join(dir, "source"),
+      ]);
+    generate("60.1");
+    await assert.rejects(encodeVideo(dir, 60), /1 minute/);
+    const legacy = await encodeVideo(dir);
+    assert.ok(legacy.playlists.high.includes("#EXTINF:0.100"));
+    generate("60");
+    const limited = join(dir, "limited");
+    const { mkdir, rename } = await import("node:fs/promises");
+    await mkdir(limited);
+    await rename(join(dir, "source"), join(limited, "source"));
+    assert.ok((await encodeVideo(limited, 60)).playlists.high);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 test("Invalid video and original extensions", async () => {
   assert.equal(extension("video/quicktime"), "mov");
   await assert.rejects(processVideo(Buffer.from("not a movie"), "video/mp4"));

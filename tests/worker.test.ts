@@ -52,7 +52,11 @@ test("Worker checks original and uploads verified playback and poster before pub
       if (path.endsWith("/drives"))
         return json([{ id: "d", secret: seal("refresh", "d") }]);
       if (path.endsWith("/token")) return json({ access_token: "test" });
-      if (path.endsWith("/files/source")) return new Response(sample);
+      if (path.endsWith("/files/source")) {
+        if (new URL(input).searchParams.get("fields") === "appProperties")
+          return json({ appProperties: { maxVideoSeconds: "60" } });
+        return new Response(sample);
+      }
       if (path.endsWith("/video_jobs")) return json({ id: "video" });
       if (path.endsWith("/generateIds"))
         return json({ ids: ["copy" + ++copies] });

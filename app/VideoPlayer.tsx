@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { videoSeconds } from "../lib/types";
 
 export default function VideoPlayer({
   photo,
@@ -7,6 +8,7 @@ export default function VideoPlayer({
   download = true,
   onPlay,
   onEnded,
+  onLimitChange,
   slideshow,
 }: {
   photo: { adaptive?: boolean; caption: string };
@@ -15,6 +17,7 @@ export default function VideoPlayer({
   download?: boolean;
   onPlay?: () => void;
   onEnded?: () => void;
+  onLimitChange?: (overLimit: boolean) => void;
   slideshow?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -90,6 +93,11 @@ export default function VideoPlayer({
         aria-label={photo.caption || "Family video"}
         onPlay={onPlay}
         onEnded={onEnded}
+        onDurationChange={({ currentTarget }) => {
+          const seconds = currentTarget.duration;
+          if (Number.isFinite(seconds) && seconds > 0)
+            onLimitChange?.(seconds > videoSeconds);
+        }}
       />
       {failed && (
         <button

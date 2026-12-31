@@ -22,6 +22,7 @@
     "hls.js": "^1.7.5",
     "jszip": "3",
     "lucide-react": "latest",
+    "mediabunny": "^1.66.8",
     "next": "15",
     "qrcode": "^1.5.4",
     "react": "19",

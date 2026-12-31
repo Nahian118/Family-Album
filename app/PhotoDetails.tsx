@@ -27,6 +27,7 @@ type Props = {
   notes: Note[];
   busy: boolean;
   editable: boolean;
+  overVideoLimit: boolean;
   submit: (
     action: string,
     id: string,
@@ -43,6 +44,7 @@ export default function PhotoDetails({
   notes,
   busy,
   editable,
+  overVideoLimit,
   submit,
   rotate,
   add,
@@ -188,6 +190,26 @@ export default function PhotoDetails({
           </small>
         )}
       </div>
+      {photo.is_video && editable && overVideoLimit && (
+        <div className="trim-warning" role="status">
+          <strong>This video is longer than 1 minute.</strong>
+          <p>
+            You can keep watching the full video. To add a shorter copy, select
+            the file on your device and choose Trim. The original stays in the
+            album.
+          </p>
+          {data.drive?.connected && (
+            <button
+              type="button"
+              className="outline"
+              disabled={busy}
+              onClick={add}
+            >
+              Add a shorter copy
+            </button>
+          )}
+        </div>
+      )}
       {photo.caption ? (
         <p className="memory-story">{photo.caption}</p>
       ) : editable ? (

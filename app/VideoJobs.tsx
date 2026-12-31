@@ -49,7 +49,7 @@ export default function VideoJobs({
         <p className="my-3 text-sm break-words" key={j.id}>
           {j.caption ? j.caption + " · " : ""}
           {j.state === "failed"
-            ? "Could not prepare video. Select the same file to retry."
+            ? "Could not prepare video. Check that it plays and is 1 minute or shorter, then try again."
             : j.state === "queued"
               ? "Video queued for processing"
               : "Preparing video for playback…"}

@@ -395,6 +395,69 @@ a svg {
 .upload-review {
   margin: 0;
 }
+.video-trim {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 10px;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.video-trim video {
+  width: 100%;
+  height: clamp(140px, 28vh, 260px);
+  object-fit: contain;
+  background: #211f1d;
+  border-radius: 8px;
+}
+.clip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.clip-row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.clip-row button {
+  flex-shrink: 0;
+}
+.video-trim label span {
+  float: right;
+  color: var(--clay);
+}
+.video-trim input[type="range"]:not([type="file"]):not([type="checkbox"]) {
+  margin: 0;
+  padding: 0;
+  height: 32px;
+  accent-color: var(--clay);
+  background: transparent;
+  cursor: pointer;
+}
+.video-trim progress {
+  accent-color: var(--clay);
+  width: 100%;
+}
+.trim-warning {
+  background: #fff2d9;
+  border-left: 3px solid #ab641d;
+  border-radius: 6px;
+  padding: 12px 14px;
+  color: #683d13;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.photo-details .trim-warning {
+  margin: 14px 0;
+}
+.trim-warning p {
+  margin: 4px 0 8px;
+}
 .upload-review .memory-fields {
   margin-top: 12px;
 }

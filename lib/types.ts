@@ -9,6 +9,9 @@ export const videoTypes: Record<string, string> = {
   "video/x-m4v": "m4v",
 };
 export const videoLimit = 5 * 1024 * 1024 * 1024;
+export const videoSeconds = 60;
+export const videoLengthError =
+  "Trim the video to 1 minute or less and try again.";
 export const mediaTypes = [...formats, ...Object.keys(videoTypes)];
 export const sizeLimit = (type: string) =>
   Object.hasOwn(videoTypes, type) ? videoLimit : maxSize;

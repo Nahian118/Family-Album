@@ -435,6 +435,13 @@ export class Files {
       if (!(e instanceof Error && e.message.endsWith("(404)"))) throw e;
     }
   }
+  async videoProperties(id: string) {
+    const response = await this.request(
+      "files/" + safeId(id) + "?fields=appProperties",
+    );
+    return (await response.json()).appProperties as
+      Record<string, string> | undefined;
+  }
   async read(id: string, init: RequestInit = {}) {
     return this.request("files/" + safeId(id) + "?alt=media", init);
   }

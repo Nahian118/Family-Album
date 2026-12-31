@@ -5,6 +5,7 @@ export async function startSession(
   name: string,
   mime: string,
   size: number,
+  appProperties?: Record<string, string>,
 ) {
   const { ids } = await (
     await files.request("files/generateIds?count=1&space=drive")
@@ -19,7 +20,7 @@ export async function startSession(
         "X-Upload-Content-Length": String(size),
         "X-Upload-Content-Type": mime,
       },
-      body: JSON.stringify({ id, name, parents: [folder] }),
+      body: JSON.stringify({ id, name, parents: [folder], appProperties }),
     },
     true,
   );

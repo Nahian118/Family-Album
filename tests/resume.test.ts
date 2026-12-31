@@ -26,6 +26,7 @@ test("A resumed transfer sends only the unacknowledged tail of the matching file
     const form = init.body as FormData;
     requests++;
     if (requests === 1) {
+      assert.equal(form.get("duration"), "60");
       assert.equal(
         form.get("fingerprint"),
         createHash("sha256").update(body).digest("hex"),
@@ -40,6 +41,31 @@ test("A resumed transfer sends only the unacknowledged tail of the matching file
     assert.equal((form.get("part") as File).size, 15);
     return Response.json({ done: true });
   });
-  await uploadVideo(file, new FormData(), "family", "album", () => {});
+  await uploadVideo(
+    file,
+    new FormData(),
+    "family",
+    "album",
+    () => {},
+    async () => 60,
+  );
   assert.equal(requests, 3);
+});
+test("A clip over one minute never starts an upload", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => {
+    throw Error("Unexpected request");
+  });
+  const file = new File(["sample"], "long.mp4", { type: "video/mp4" });
+  await assert.rejects(
+    uploadVideo(
+      file,
+      new FormData(),
+      "family",
+      "album",
+      () => {},
+      async () => 60.001,
+    ),
+    /long.mp4.*1 minute/,
+  );
+  assert.equal(fetch.mock.callCount(), 0);
 });
