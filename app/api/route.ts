@@ -414,13 +414,19 @@ async function write(req: Request) {
       );
     return json(true);
   };
-  if (action === "profile")
+  if (action === "profile" || action === "editProfile") {
+    const details = {
+      display_name: field("name"),
+      relationship: field("relationship"),
+    };
+    if (Object.values(details).some((value) => !value || value.length > 60))
+      return fail("Enter a name and relationship of 1 to 60 characters each.");
     return done(
-      db.from("profiles").insert({
-        display_name: field("name"),
-        relationship: field("relationship"),
-      }),
+      action === "profile"
+        ? db.from("profiles").insert(details)
+        : service().from("profiles").update(details).eq("id", me.id),
     );
+  }
   const { data: profile } = await db
     .from("profiles")
     .select("id")

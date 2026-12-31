@@ -1257,7 +1257,7 @@ dialog:not(.wide, .showcase)
     gap: 6px;
     padding: 9px;
   }
-  .family-tools button:only-child {
+  .family-tools button:first-child:nth-last-child(3) {
     grid-column: 1/-1;
   }
   .family-tools button:first-child span {

@@ -912,6 +912,27 @@ export default function Album() {
             form.set("memory_date", "");
           await post(action, id, form);
         }
+        if (action === "editProfile") {
+          const profile = {
+            display_name: String(form.get("name")).trim(),
+            relationship: String(form.get("relationship")).trim(),
+          };
+          set(
+            (prev) =>
+              prev && {
+                ...prev,
+                profile,
+                photos: prev.photos.map((p) =>
+                  p.uploader_id === prev.me.id
+                    ? { ...p, profiles: profile }
+                    : p,
+                ),
+              },
+          );
+          show("");
+          notice("Profile updated.");
+          return;
+        }
         if (action === "caption") {
           el.closest("details")?.removeAttribute("open");
           notice("Memory saved.");
@@ -1105,6 +1126,30 @@ export default function Album() {
       <LogOut size={20} />
     </button>
   );
+  const profileFields = (
+    <>
+      <label>
+        Family display name
+        <input
+          name="name"
+          required
+          maxLength={60}
+          defaultValue={data.profile?.display_name}
+          placeholder="Uncle Rahim"
+        />
+      </label>
+      <label>
+        Relationship
+        <input
+          name="relationship"
+          required
+          maxLength={60}
+          defaultValue={data.profile?.relationship}
+          placeholder="Uncle"
+        />
+      </label>
+    </>
+  );
   if (!data.profile)
     return (
       <Modal>
@@ -1123,24 +1168,7 @@ export default function Album() {
           .
         </p>
         <form onSubmit={submit("profile")}>
-          <label>
-            Family display name
-            <input
-              name="name"
-              required
-              maxLength={60}
-              placeholder="Uncle Rahim"
-            />
-          </label>
-          <label>
-            Relationship
-            <input
-              name="relationship"
-              required
-              maxLength={60}
-              placeholder="Uncle"
-            />
-          </label>
+          {profileFields}
           <button className="primary">Open album</button>
           {logout}
           {status}
@@ -1213,10 +1241,39 @@ export default function Album() {
       )}
     </>
   );
+  const profileButton = (
+    <button className="outline" onClick={() => open("editProfile")}>
+      <Pencil size={16} />
+      Edit profile
+    </button>
+  );
+  const profileEditor = (
+    <form onSubmit={submit("editProfile")}>
+      <h2>Edit profile</h2>
+      <p>
+        Your name and relationship appear on past and future uploads and
+        comments across all your families.
+      </p>
+      {profileFields}
+      <button className="primary" disabled={!!busy}>
+        Save profile
+      </button>
+      <button type="button" onClick={() => open()}>
+        Cancel
+      </button>
+    </form>
+  );
   if (!data.current)
     return (
       <Modal>
-        {families}
+        {panel === "editProfile" ? (
+          profileEditor
+        ) : (
+          <>
+            {families}
+            {profileButton}
+          </>
+        )}
         {status}
         {logout}
       </Modal>
@@ -1338,6 +1395,7 @@ export default function Album() {
               {pending.length ? " (" + pending.length + ")" : ""}
             </span>
           </button>
+          {profileButton}
           {(owner || data.drive?.transfer) && (
             <button className="outline" onClick={() => open("storage")}>
               {owner ? "Storage & recovery" : "Accept ownership"}
@@ -1617,6 +1675,7 @@ export default function Album() {
             />
           )}
           {panel === "spaces" && families}
+          {panel === "editProfile" && profileEditor}
           {panel === "storage" && (owner || data.drive?.transfer) && (
             <Storage data={data} act={act} archive={() => download(true)} />
           )}

@@ -199,6 +199,17 @@ async function check() {
           });
         }
         if (action === "caption") return route.fulfill({ json: true });
+        if (action === "editProfile") {
+          const field = (key) =>
+            body
+              .toString()
+              .split('name="' + key + '"\r\n\r\n')[1]
+              .split("\r\n")[0]
+              .trim();
+          profiles.display_name = field("name");
+          profiles.relationship = field("relationship");
+          return route.fulfill({ json: true });
+        }
         if (action === "deletePhoto") {
           const id = body.toString().match(/name="id"\r\n\r\n([^\r\n]+)/)?.[1];
           const index = data.photos.findIndex((item) => item.id === id);
@@ -332,6 +343,20 @@ async function check() {
     await page.getByText("Open album").click();
     const banner = page.locator(".backup-notice");
     await banner.waitFor();
+    const editProfile = page.getByRole("button", { name: "Edit profile" });
+    await editProfile.click();
+    const displayName = page.getByLabel("Family display name");
+    const relationship = page.getByLabel("Relationship", { exact: true });
+    assert.equal(await displayName.inputValue(), "Sara");
+    assert.equal(await relationship.inputValue(), "Cousin");
+    await displayName.fill("Sara Ali");
+    await relationship.fill("Aunt");
+    await page.getByText("Save profile").click();
+    await page.getByText("Profile updated.").waitFor();
+    await editProfile.click();
+    assert.equal(await displayName.inputValue(), "Sara Ali");
+    assert.equal(await relationship.inputValue(), "Aunt");
+    await page.getByText("Cancel", { exact: true }).click();
     for (const width of [1366, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const [box, text, action] = await Promise.all([
@@ -430,6 +455,10 @@ async function check() {
       .locator("dialog .byline")
       .getByText(/Uploaded by/)
       .waitFor();
+    assert.match(
+      await page.locator("dialog .byline").innerText(),
+      /Sara Ali.*Aunt/s,
+    );
     await page.locator("dialog .photo-info").getByText("Camera 1").waitFor();
     await page.getByLabel("Photo options").click();
     await page.getByText("Edit memory").click();
