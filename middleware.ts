@@ -17,6 +17,7 @@ export async function middleware(req: NextRequest) {
       return NextResponse.next();
   }
   if (
+    /^\/place-index\/\d{1,3}\.json$/.test(path) ||
     /^\/album\/[A-Za-z0-9_-]{16}(?:\/cover\.jpg)?$/.test(path) ||
     [
       "/login",

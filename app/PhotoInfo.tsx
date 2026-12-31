@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock, MapPin, Camera, Scan } from "lucide-react";
 import {
+  coordinates,
+  nearestPlace,
+  tileId,
+  type Town,
+} from "../lib/placeNames";
+import {
   infoKeys,
   infoLimits,
   parseInfo,
@@ -20,6 +26,42 @@ const icons = {
   resolution: Scan,
 };
 
+const regions = new Map<number, Promise<Town[]>>();
+function usePlaceName(location: string) {
+  const [match, setMatch] = useState<{ source: string; name: string }>();
+  useEffect(() => {
+    const point = coordinates(location);
+    if (!point) return;
+    const id = tileId(...point);
+    let request = regions.get(id);
+    if (!request) {
+      request = fetch("/place-index/" + id + ".json", {
+        credentials: "omit",
+      }).then((response) => {
+        if (!response.ok) throw Error("No place index");
+        return response.json();
+      });
+      if (regions.size >= 8) regions.delete(regions.keys().next().value!);
+      regions.set(id, request);
+    }
+    let active = true;
+    void request
+      .then((towns) => {
+        if (active)
+          setMatch({ source: location, name: nearestPlace(point, towns) });
+      })
+      .catch(() => {
+        regions.delete(id);
+        if (active) setMatch({ source: location, name: "" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [location]);
+  if (!coordinates(location)) return location;
+  return match?.source === location ? match.name : undefined;
+}
+
 export function InfoFields({
   info,
   suffix = "",
@@ -28,6 +70,11 @@ export function InfoFields({
   suffix?: string;
 }) {
   const [changed, mark] = useState<string[]>([]);
+  const place = usePlaceName(info.location);
+  const [edited, setEdited] = useState<string>();
+  function change(key: string) {
+    mark((prev) => (prev.includes(key) ? prev : [...prev, key]));
+  }
   return (
     <>
       {changed.length > 0 && (
@@ -37,28 +84,53 @@ export function InfoFields({
           value={changed.join(",")}
         />
       )}
-      {infoKeys.map((key) => (
-        <label key={key}>
-          {labels[key]}
-          <input
-            name={"info-" + key + suffix}
-            type={key === "time" ? "time" : "text"}
-            step={key === "time" ? 1 : undefined}
-            maxLength={infoLimits[key]}
-            defaultValue={info[key]}
-            placeholder={
-              key === "location"
-                ? "Place name or GPS coordinates"
-                : key === "resolution"
-                  ? "e.g. 4000 × 3000"
-                  : undefined
-            }
-            onChange={() =>
-              mark((prev) => (prev.includes(key) ? prev : [...prev, key]))
-            }
-          />
-        </label>
-      ))}
+      {infoKeys.map((key) =>
+        key === "location" ? (
+          <div key={key}>
+            <label>
+              Location
+              <input
+                type="text"
+                maxLength={infoLimits.location}
+                placeholder={
+                  place === undefined ? "Finding place…" : "Place name"
+                }
+                value={edited ?? place ?? ""}
+                onChange={(e) => {
+                  setEdited(e.target.value);
+                  change(key);
+                }}
+              />
+            </label>
+            {/* Editing other fields must preserve the exact point for the map. */}
+            <input
+              type="hidden"
+              name={"info-location" + suffix}
+              value={edited ?? info.location}
+            />
+            {edited === undefined && coordinates(info.location) && (
+              <small>
+                Nearest available place. You can enter a more precise name.
+              </small>
+            )}
+          </div>
+        ) : (
+          <label key={key}>
+            {labels[key]}
+            <input
+              name={"info-" + key + suffix}
+              type={key === "time" ? "time" : "text"}
+              step={key === "time" ? 1 : undefined}
+              maxLength={infoLimits[key]}
+              defaultValue={info[key]}
+              placeholder={
+                key === "resolution" ? "e.g. 4000 × 3000" : undefined
+              }
+              onChange={() => change(key)}
+            />
+          </label>
+        ),
+      )}
       <small>
         Everyone who can view this photo can see these details, including
         guests.
@@ -76,12 +148,17 @@ export function MemoryLocation({
   caption: string;
   card?: boolean;
 }) {
+  const place = usePlaceName(location ?? "");
   if (!location) return null;
+  const label =
+    place === undefined
+      ? "Finding place…"
+      : place || (card ? "Map location" : "View on map");
   return (
     <div className={"memory-location" + (caption.trim() ? " compact" : "")}>
       <MapPin size={15} aria-hidden="true" />
       {card ? (
-        <div>{location}</div>
+        <div>{label}</div>
       ) : (
         <a
           href={
@@ -92,7 +169,7 @@ export function MemoryLocation({
           rel="noreferrer"
           title="Open in Google Maps"
         >
-          {location}
+          {label}
         </a>
       )}
     </div>
@@ -209,12 +286,7 @@ export function GuestInfo({
   return info ? (
     <>
       <MemoryLocation location={info.location} caption={caption} />
-      {(info.time || info.camera || info.resolution) && (
-        <details className="guest-facts">
-          <summary>Photo details</summary>
-          <InfoList info={info} />
-        </details>
-      )}
+      <InfoList info={info} />
     </>
   ) : null;
 }

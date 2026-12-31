@@ -9,6 +9,10 @@ export default {
   async headers() {
     return [
       {
+        source: "/place-index/:tile",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
+      {
         source: "/:path*",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },

@@ -10,3 +10,4 @@ node-checks.txt
 next-env.d.ts
 .vercel/
 worker/batch.cjs
+public/place-index/

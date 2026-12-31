@@ -2,9 +2,10 @@
   "name": "heirloom",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "npm run build:places && next dev",
     "video:worker": "tsx worker/video.ts",
-    "build": "npm run build:worker && next build",
+    "build": "npm run build:worker && npm run build:places && next build",
+    "build:places": "tsx scripts/placeIndex.ts",
     "build:worker": "esbuild worker/video.ts --bundle --platform=node --target=node22 --external:sharp --external:ffmpeg-static --outfile=worker/batch.cjs",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts"
@@ -37,6 +38,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "19",
     "@types/react-dom": "19",
+    "cities.json": "^1.1.67",
     "esbuild": "^0.28.2",
     "playwright-core": "latest",
     "prettier": "3",

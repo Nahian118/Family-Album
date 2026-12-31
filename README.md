@@ -112,7 +112,7 @@ Interrupted uploads can leave originals in `incoming/`. Each subsequent large up
 
 ### Photo details
 
-The upload review fills in the camera date, time, location, device and image size when available. GPS coordinates open in Google Maps when clicked. A place name can replace coordinates. Open a photo and choose **Edit photo details** to correct or clear those values. The uploader and family admins can edit within their existing permissions. Everyone with photo access, including guests using existing links, can see the saved details.
+The upload review fills in the camera date, time, location, device and image size when available. The browser uses a regional index built from GeoNames via cities.json to show the closest listed town within 40 km. The label is approximate. Click it to open the original point in Google Maps. If no town matches, the viewer offers a map link. Entering a custom name replaces the location and changes the map search. Photo details are visible below the memory without expanding a menu. Open a photo and choose **Edit photo details** to correct or clear those values. The uploader and family admins can edit within their existing permissions. Everyone with photo access, including guests using existing links, can see the saved details.
 
 The date still uses the memory date and camera timestamp in Supabase. The other fields are stored as private thumbnail object metadata, separate from the image bytes. They are not included in the Drive JSON backup. For photos without these saved details, the viewer asks Drive for available image metadata when opened. This requires a connected Drive. Edits leave the original file unchanged.
 

@@ -522,7 +522,7 @@ export default function SharedAlbum() {
               </>
             )}
           </div>
-          <div className="text-center py-4 px-6 max-h-[22dvh] overflow-auto">
+          <div className="text-center py-3 px-5 max-h-[32dvh] overflow-auto">
             {error && <p role="alert">{error}</p>}
             <time>{dayLabel(photo.date, photo.uploaded)}</time>
             {photo.caption.trim() && (

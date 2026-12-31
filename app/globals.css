@@ -417,19 +417,19 @@ a svg {
   justify-content: center;
 }
 .showcase .memory-location.compact,
-.guest-facts {
+.showcase .photo-info {
   color: #e3d7cb;
 }
-.photo-facts, .guest-facts {
+.photo-facts {
+  border-top: 1px solid var(--line);
   margin-top: 14px;
+  padding-top: 12px;
   font-size: 13px;
-}
-.photo-facts summary, .guest-facts summary {
-  cursor: pointer;
-  font-size: 13px;
-}
-.photo-facts summary {
   color: #72665e;
+}
+.photo-facts .photo-info {
+  margin: 0 0 12px;
+  color: var(--ink);
 }
 .upload-review {
   margin: 0;

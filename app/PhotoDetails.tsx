@@ -186,8 +186,11 @@ export default function PhotoDetails({
       <div className="photo-date">{dayLabel(memoryDay(photo), !dated)}</div>
       {photo.caption.trim() && <p className="memory-story">{photo.caption}</p>}
       <MemoryLocation location={info?.location} caption={photo.caption} />
-      <details className="photo-facts">
-        <summary>{photo.is_video ? "Video details" : "Photo details"}</summary>
+      <section
+        className="photo-facts"
+        aria-label={photo.is_video ? "Video details" : "Photo details"}
+      >
+        {info && <InfoList info={info} />}
         <div className="byline">
           Uploaded by <strong>{photo.profiles.display_name}</strong>
           {photo.profiles.relationship && " · " + photo.profiles.relationship}
@@ -202,13 +205,12 @@ export default function PhotoDetails({
             })}
           </small>
         )}
-        {info && <InfoList info={info} />}
         {info === null && (
           <button type="button" onClick={lookup.retry}>
             Retry loading photo details
           </button>
         )}
-      </details>
+      </section>
       {photo.is_video && editable && overVideoLimit && (
         <div className="trim-warning" role="status">
           <strong>This video is longer than 1 minute.</strong>

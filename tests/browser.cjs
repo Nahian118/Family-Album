@@ -140,7 +140,7 @@ async function check() {
     const viewerRequests = [];
     const details = {
       time: "11:22:33",
-      location: "Dhaka",
+      location: "23.710400, 90.407440",
       camera: "Camera 1",
       resolution: "1100 × 500",
     };
@@ -364,8 +364,13 @@ async function check() {
     await page.getByText("Play slideshow").click();
     await page
       .locator("dialog .memory-location.compact")
-      .getByText("Dhaka")
+      .getByText("Dhaka, Bangladesh")
       .waitFor();
+    await page.locator("dialog .photo-info").getByText("Camera 1").waitFor();
+    assert.match(
+      await page.locator("dialog .memory-location a").getAttribute("href"),
+      /23\.710400%2C%2090\.407440/,
+    );
     await page.waitForTimeout(6100);
     assert.ok(await page.locator("dialog").getByText("1 / 2").isVisible());
     await page.locator("dialog .guest-image img").waitFor();
@@ -409,8 +414,11 @@ async function check() {
       1,
     );
     await page.getByText("2 / 2").waitFor();
-    assert.ok(await page.locator("dialog .byline").isHidden());
-    await page.locator("dialog .photo-facts summary").click();
+    assert.equal(await page.locator("dialog .photo-facts summary").count(), 0);
+    await page
+      .locator("dialog .memory-location")
+      .getByText("Dhaka, Bangladesh")
+      .waitFor();
     await page
       .locator("dialog .byline")
       .getByText(/Uploaded by/)
@@ -422,6 +430,14 @@ async function check() {
       .getByLabel("Caption", { exact: true })
       .fill("First Eid together");
     await page.getByLabel("Memory date").fill("1998-01-30");
+    assert.equal(
+      await page.getByLabel("Location", { exact: true }).inputValue(),
+      "Dhaka, Bangladesh",
+    );
+    assert.equal(
+      await page.locator('input[name="info-location"]').inputValue(),
+      "23.710400, 90.407440",
+    );
     await page.getByLabel("Location", { exact: true }).fill("Savar");
     await page.getByText("Save memory").click();
     await page
@@ -518,9 +534,10 @@ async function check() {
       await page.getByLabel("Camera or phone").inputValue(),
       "Example Camera",
     );
-    assert.equal(
-      await page.getByLabel("Location", { exact: true }).inputValue(),
-      "23.500000, 90.250000",
+    await page.waitForFunction(() =>
+      document
+        .querySelector('input[placeholder="Place name"]')
+        ?.value.includes("Dhaka, Bangladesh"),
     );
     await page.getByLabel("Location", { exact: true }).fill("Dhaka");
     await page.getByLabel("Write a memory").fill("At the lake");
