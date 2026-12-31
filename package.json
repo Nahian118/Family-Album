@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "next dev",
     "video:worker": "tsx worker/video.ts",
-    "build": "next build",
+    "build": "npm run build:worker && next build",
+    "build:worker": "esbuild worker/video.ts --bundle --platform=node --target=node22 --external:sharp --external:ffmpeg-static --outfile=worker/batch.cjs",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts"
   },
@@ -14,6 +15,7 @@
     "@noble/hashes": "^2.5.1",
     "@supabase/ssr": "latest",
     "@supabase/supabase-js": "2",
+    "@vercel/sandbox": "^5.4.1",
     "exifr": "7",
     "ffmpeg-static": "^5.3.0",
     "heic-decode": "2",
@@ -34,6 +36,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "19",
     "@types/react-dom": "19",
+    "esbuild": "^0.28.2",
     "playwright-core": "latest",
     "prettier": "3",
     "tailwindcss": "4",

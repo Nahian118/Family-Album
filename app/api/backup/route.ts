@@ -1,8 +1,9 @@
 import { maintenance } from "../../../lib/maintenance";
+import { scheduleVideos } from "../../../lib/videoSandbox";
 import { service } from "../../../lib/server";
 import { uuid } from "../../../lib/share";
 import { backfillPreview } from "../../../lib/preview";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 // Optional, bounded backfill for photos uploaded before screen copies existed.
 // Like the scheduled job this endpoint never returns private image data.
@@ -44,6 +45,7 @@ export async function GET(req: Request) {
     req.headers.get("authorization") !== "Bearer " + process.env.CRON_SECRET
   )
     return new Response(null, { status: 401 });
+  scheduleVideos();
   const result = await maintenance();
   return Response.json(result, { status: result.ok ? 200 : 503 });
 }

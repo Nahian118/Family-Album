@@ -5,7 +5,7 @@ import {
   createHash,
 } from "node:crypto";
 import { extension } from "./types";
-import { service } from "./server";
+import { service } from "./service";
 
 export type Drive = {
   id: string;

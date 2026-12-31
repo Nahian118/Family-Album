@@ -6,7 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { service } from "../lib/server";
+import { service } from "../lib/service";
 import { connectDrive, driveRow, type Files } from "../lib/drive";
 import { sendPart, startSession } from "../lib/resumable";
 import { encodeVideo } from "../lib/video";
@@ -150,6 +150,14 @@ export async function work() {
   return true;
 }
 async function main() {
+  if (process.argv.includes("--batch")) {
+    const deadline = Number(process.env.VIDEO_DEADLINE);
+    if (!Number.isFinite(deadline)) throw Error("Missing batch deadline");
+    while (Date.now() < deadline && (await work())) {
+      // Check time before claiming another upload.
+    }
+    return;
+  }
   if (process.argv.includes("--once")) {
     await work();
     return;

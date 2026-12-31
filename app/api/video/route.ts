@@ -13,6 +13,7 @@ import {
   extension,
 } from "../../../lib/types";
 import { budget } from "../../../lib/budget";
+import { scheduleVideos } from "../../../lib/videoSandbox";
 
 export const maxDuration = 120;
 const json = (body: unknown, status = 200) =>
@@ -60,6 +61,8 @@ export async function POST(req: Request) {
         .eq("album_id", album)
         .neq("state", "uploading")
         .throwOnError();
+      if (data.length && data.some((job) => job.state !== "failed"))
+        scheduleVideos();
       return json(data);
     }
     const row = await driveRow(space);
@@ -103,6 +106,7 @@ export async function POST(req: Request) {
             .eq("state", prior.state)
             .throwOnError();
         }
+        if (prior.state !== "uploading") scheduleVideos();
         return json({ id: prior.id, done: prior.state !== "uploading" });
       }
       const files = await connectDrive(row, true);
@@ -230,6 +234,7 @@ export async function POST(req: Request) {
       .eq("id", id)
       .eq("state", "uploading")
       .throwOnError();
+    scheduleVideos();
     return json({ done: true });
   } catch {
     return fail("Upload interrupted. Retry to resume.", 503);

@@ -1,6 +1,10 @@
 export default {
-  outputFileTracingIncludes: { "/album/**": ["./public/cover.webp"] },
-  serverExternalPackages: ["heic-decode", "libheif-js"],
+  outputFileTracingIncludes: {
+    "/album/**": ["./public/cover.webp"],
+    "/api/video": ["./worker/batch.cjs"],
+    "/api/backup": ["./worker/batch.cjs"],
+  },
+  serverExternalPackages: ["heic-decode", "libheif-js", "@vercel/sandbox"],
   devIndicators: false,
   async headers() {
     return [
